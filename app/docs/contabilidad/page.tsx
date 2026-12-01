@@ -318,6 +318,34 @@ export default function ContabilidadPage() {
               <>Los conceptos de gasto se crean al registrar tu primera compra o gasto; antes de eso la lista está vacía.</>,
             ]}
           />
+          <P>
+            Al registrar una compra, un documento soporte, un gasto sin documento o un egreso, la lista de conceptos
+            muestra <B>la cuenta adelante del nombre</B>, por ejemplo «519530 - Útiles, papelería y tintas». Así
+            ubicas un concepto tecleando el número de la cuenta. Es la cuenta a la que va ese concepto hoy: la suya, o
+            la de su grupo si no le asignaste una.
+          </P>
+
+          <H3 id="cuenta-de-ingreso">Cuenta de ingreso por línea y por producto</H3>
+          <P>
+            Por defecto todo lo que vendes va a una sola cuenta, la de «Ingresos por ventas». Si tu empresa tiene más
+            de una línea de negocio (por ejemplo productos y servicios) puedes separar el ingreso sin hacer
+            comprobantes manuales:
+          </P>
+          <Bullets
+            items={[
+              <><B>En el producto:</B> en la ficha del producto, el campo «Cuenta de ingreso» guarda a qué cuenta de ingresos va su venta. Es opcional.</>,
+              <><B>En la factura y el documento interno:</B> cada línea tiene «Cuenta de ingreso». La primera opción es «Por defecto», la cuenta de siempre; debajo están tus demás cuentas de ingreso activas, como «código - nombre». Al elegir un producto, la línea toma la cuenta de ese producto y la puedes cambiar ahí mismo.</>,
+              <><B>En la nota crédito y la nota débito:</B> el mismo selector por línea. En la nota crédito la opción por defecto es la cuenta de devoluciones en ventas.</>,
+              <>Una factura con líneas de cuentas distintas queda con un ingreso por cada cuenta en su comprobante. Las líneas que dejas en «Por defecto» siguen en la cuenta de siempre.</>,
+            ]}
+          />
+          <Callout type="note" title="Es solo contable">
+            Elegir la cuenta de una línea no cambia nada de la factura ante la DIAN: el documento, su valor y sus
+            impuestos son los mismos. Solo aparecen cuentas de ingresos (las que empiezan por 4) que estén activas en
+            tu catálogo; si falta una, créala o actívala en el <a href="#catalogo" style={link}>catálogo de cuentas</a>.
+            El selector lo ven el propietario, el contador y el usuario de solo lectura; a los demás usuarios la línea
+            les muestra la cuenta del producto, sin poder cambiarla.
+          </Callout>
 
           <H3 id="vista">Vista: «Ver débitos y créditos»</H3>
           <P>

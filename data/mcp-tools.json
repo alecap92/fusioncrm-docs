@@ -26,6 +26,7 @@
     "src/mcp/tools/exports.ts",
     "src/mcp/tools/import.ts",
     "src/mcp/tools/integrations.ts",
+    "src/mcp/tools/internal-invoices.ts",
     "src/mcp/tools/invoice-config.ts",
     "src/mcp/tools/landing-pages.ts",
     "src/mcp/tools/mail-accounts.ts",
@@ -41,9 +42,10 @@
     "src/mcp/tools/support-documents.ts",
     "src/mcp/tools/treasury.ts",
     "src/mcp/tools/users.ts",
+    "src/mcp/tools/whatsapp-media.ts",
     "src/mcp/tools/whatsapp-templates.ts"
   ],
-  "toolCount": 269,
+  "toolCount": 276,
   "tools": [
     {
       "name": "add_contacts_to_list",
@@ -98,6 +100,68 @@
         ]
       },
       "group": "conversations"
+    },
+    {
+      "name": "apply_advance_to_purchase",
+      "description": "CRUZAR UN ANTICIPO con compras: aplicar el anticipo que ya se le pagó a un proveedor (un comprobante de egreso con concepto advance, cuenta 133005) a una o varias de SUS compras, SIN que salga dinero del banco y SIN anular nada (POST /api/treasury/vouchers/:id/apply-advance). Úsalo cuando se le pagó por adelantado a un proveedor (create_disbursement con concepts [{ kind: 'advance' }]) y después llegó su factura (create_purchase): NO anules el egreso del anticipo para rehacerlo.\nPermisos: purchases:write Y que el token sea de una persona PROPIETARIA o CONTADORA de la empresa (cualquier otro: 403 API_ROLE_NOT_ALLOWED; la persona lo hace desde la web). Contabilidad activada.\nid = el id del egreso que pagó el anticipo (list_treasury_vouchers con party = NIT del proveedor; get_treasury_voucher de ese egreso trae advanceBalance { total, applied, available, uses[] }: lo que le queda).\nQué crea: un comprobante de egreso NUEVO (CE-n, con su propio número) con method 'Cruce de anticipo', reference = el número del anticipo y advance { voucherId, number, account }. Cada compra queda con su abono (saldo y estado como con cualquier egreso: completed si quedó en cero, pending si fue parcial). Su asiento: débito 220501 proveedores / crédito 133005 anticipos, los dos con el proveedor. No toca el banco ni la conciliación bancaria del egreso del anticipo.\nTopes: el total no pasa de lo que le queda al anticipo (400 FDN-ANTICIPO-EXCEDE-SALDO, con available, total y applied); cada aplicación no pasa del saldo de su compra (400 FDN-PAGO-EXCEDE-SALDO, con index); las compras son del MISMO proveedor del anticipo (400 FDN-COMPROBANTE-TERCEROS, con index); la fecha no es anterior al anticipo (400 FDN-ANTICIPO-FECHA) ni futura ni en período cerrado. 409 FDN-ANTICIPO-NO-APLICABLE: ese id no es un anticipo en firme (un recibo, un egreso sin anticipo, un cruce, uno anulado). 409 FDN-COMPROBANTE-EN-CURSO: el anticipo se está usando en este momento; espera y repite con el mismo requestId.\nrequestId OBLIGATORIO (8 a 100 letras, números, - o _), DETERMINISTA (p. ej. 'cruce-' + número del anticipo + _id de la compra), nunca aleatorio. Repetirlo con el mismo contenido no duplica (200 replayed: true); con otro, 409 FDN-SOLICITUD-DISTINTA. 202 con data.pending: true = quedó en proceso: repite la misma llamada más tarde, nunca por otra vía.\nFlujo: primero dryRun: true (no escribe ni gasta número; data.documents trae el saldo antes y después de cada compra y data.advance el saldo del anticipo), muéstraselo a la persona y solo con su aprobación repite SIN dryRun con el mismo requestId. Respuesta 201: data.voucher (el cruce) y data.advance (saldo del anticipo después).\nDeshacer: se anula EL CRUCE con void_treasury_voucher (no el anticipo): los abonos salen de las compras y el anticipo recupera su saldo. El egreso del anticipo no se puede anular mientras tenga cruces vivos (409 FDN-ANTICIPO-APLICADO con crossings).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "id del comprobante de egreso que pagó el anticipo"
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Identificador del intento, obligatorio (8 a 100: letras, números, - o _). Reintentar = el MISMO"
+          },
+          "dryRun": {
+            "description": "true = simular sin guardar (recomendado primero)",
+            "type": "boolean"
+          },
+          "date": {
+            "description": "Fecha del cruce YYYY-MM-DD; sin ella, hoy. No antes de la fecha del anticipo",
+            "type": "string"
+          },
+          "note": {
+            "description": "Nota que queda en el cruce y en el pago de cada compra",
+            "type": "string"
+          },
+          "applications": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "purchaseId": {
+                  "type": "string",
+                  "description": "_id de la compra del mismo proveedor"
+                },
+                "amount": {
+                  "description": "Valor del anticipo que se aplica a esa compra",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "purchaseId",
+                "amount"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Compras a las que se aplica el anticipo (máx. 50, sin repetir)"
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "applications"
+        ]
+      },
+      "group": "purchases"
     },
     {
       "name": "apply_invoice_withholdings",
@@ -181,7 +245,7 @@
     },
     {
       "name": "apply_purchase_withholdings",
-      "description": "Registrar las retenciones que la empresa le practicó a un proveedor en una compra (PUT /api/purchases/:id/withholdings). Requiere purchases:write. No emite nada ante la DIAN.\nEs lo mismo que el modal «Retenciones» de la compra en la app: quedan pegadas a la compra, bajan lo que se le gira al proveedor (netPayable = total − retenciones) y salen en los informes y en el certificado de retenciones del proveedor.\nDos modos. SIN lines: automático, el servidor calcula con la tabla del año de la fecha de la compra (conceptCode opcional elige el concepto). Si falta la tabla, la UVT o la regla responde 400 con reasons y NO guarda un cero. CON lines: a mano, cada renglón lleva kind (rteFuente, rteIva o rteIca) y amount en COP: el monto que de verdad se descontó en el pago. base, rate y rateType son opcionales (sin ellos se toman los del cálculo). lines: [] deja la compra evaluada en cero (status exempt).\nBases: rteFuente y rteIca van sobre el subtotal (total − IVA); rteIva va sobre el IVA. Qué renglón queda como manual lo decide el servidor comparando con su cálculo.\nREEMPLAZA el set completo de la compra: para corregir un renglón manda todos otra vez. Devuelve data { id, withholdings, withholdingTotal, withheldByKind, netPayable }.\nOrden al conciliar un pago que salió corto por retenciones: PRIMERO esta herramienta, DESPUÉS create_disbursement por el netPayable. Una compra que ya tiene pagos de un comprobante de egreso no cambia de retenciones: responde 409 FDN-COMPRA-CON-PAGOS con los egresos en vouchers. Para cambiarlas hay que anular primero ese egreso: void_treasury_voucher (solo el token de un propietario, con motivo y la aprobación de la persona) o, con otro token, la persona lo anula desde la web (Facturación → Cobros y pagos); después se repite y se crea el egreso otra vez. Mira get_purchase_payments antes.\nEn una orden de compra (kind order) las retenciones son estimadas: no entran en informes ni certificados. Un gasto «Sin documento» y una nota crédito no llevan retenciones (400).",
+      "description": "Registrar las retenciones que la empresa le practicó a un proveedor en una compra (PUT /api/purchases/:id/withholdings). Requiere purchases:write. No emite nada ante la DIAN.\nEs lo mismo que el modal «Retenciones» de la compra en la app: quedan pegadas a la compra, bajan lo que se le gira al proveedor (netPayable = total − retenciones) y salen en los informes y en el certificado de retenciones del proveedor.\nDos modos. SIN lines: automático, el servidor calcula con la tabla del año de la fecha de la compra (conceptCode opcional elige el concepto). Si falta la tabla, la UVT o la regla responde 400 con reasons y NO guarda un cero. CON lines: a mano, cada renglón lleva kind (rteFuente, rteIva o rteIca) y amount en COP: el monto que de verdad se descontó en el pago. base, rate y rateType son opcionales (sin ellos se toman los del cálculo). lines: [] deja la compra evaluada en cero (status exempt).\nBases: rteFuente y rteIca van sobre el subtotal (total − IVA); rteIva va sobre el IVA. Qué renglón queda como manual lo decide el servidor comparando con su cálculo.\nREEMPLAZA el set completo de la compra: para corregir un renglón manda todos otra vez. Devuelve data { id, withholdings, withholdingTotal, withheldByKind, netPayable }.\nOrden al conciliar un pago que salió corto por retenciones: PRIMERO esta herramienta, DESPUÉS create_disbursement por el netPayable. Una compra que ya tiene pagos de un comprobante de egreso no cambia de retenciones: responde 409 FDN-COMPRA-CON-PAGOS con los egresos en vouchers. Para cambiarlas hay que anular primero ese egreso: void_treasury_voucher (solo el token de un propietario o un contador, con motivo, dryRun primero y la aprobación de la persona) o, con otro token, la persona lo anula desde la web (Facturación → Cobros y pagos); después se repite y se crea el egreso otra vez. Mira get_purchase_payments antes.\nEn una orden de compra (kind order) las retenciones son estimadas: no entran en informes ni certificados. Un gasto «Sin documento» y una nota crédito no llevan retenciones (400).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1636,7 +1700,7 @@
     },
     {
       "name": "create_disbursement",
-      "description": "Registrar un COMPROBANTE DE EGRESO (CE): el pago a un proveedor o un gasto que sale de un banco o una caja (POST /api/treasury/disbursements). Requiere purchases:write y la contabilidad activada (si no: 403 PLAN_MODULE_REQUIRED o 409 FDN_NOT_ENABLED / FDN_MIXED_OWNERSHIP / FDN-CONTABILIDAD-APAGADA / FDN-CONTABILIDAD-EN-SOMBRA). Es la ÚNICA forma de pagar una compra con libros: el pago queda en la compra y en los libros.\nrequestId es OBLIGATORIO (8 a 100 letras, números, guion o guion bajo), uno por cada egreso. Hazlo DETERMINISTA a partir de la línea de origen (p. ej. 'ce-' + cuenta + fecha + número de línea del extracto + purchaseId, o un hash de eso), NUNCA aleatorio: así repetir un lote entero no duplica nada. Si la llamada falla por red, tarda o responde 202 / 503, repítela con el MISMO requestId y el MISMO contenido: no duplica (responde 200 con replayed: true). Con otro contenido responde 409 FDN-SOLICITUD-DISTINTA. ⚠️ Un replayed: true NO garantiza que el pago cuente: revisa data.voucher.status; si es 'voided' (ese comprobante se anuló en la web) el pago NO está registrado: confírmalo con la persona y, si hay que registrarlo de nuevo, usa otro requestId. Solo status 'applied' es un pago hecho.\nFlujo: primero con dryRun: true (valida todo, no gasta número ni escribe; data.voucher sale con id y number en null y data.documents trae el saldo antes y después de cada compra), muéstrale a la persona la tabla, y solo con su aprobación repite SIN dryRun con el mismo requestId.\napplications: [{ purchaseId, amount }] = las compras que se pagan (purchaseId es el _id de la compra; los saldos salen de list_payables o get_purchase_payments). concepts: [{ kind, description, amount, ... }] = lo que no es una compra: kind 'advance' (anticipo a proveedor), 'expense' (gasto, con conceptId; acepta vat = IVA descontable, mayor que 0 y menor que amount, que sigue siendo lo que salió del banco), 'account' (con account: una cuenta contable que reciba movimientos, p. ej. una comisión bancaria o el 4x1000). Al menos una aplicación o un concepto; máximo 50 aplicaciones y 20 conceptos; una compra no se repite. Montos en texto decimal ('2380000.00') o número con máximo dos decimales; nunca se redondea.\nparty { id: NIT o cédula (solo dígitos, sin dígito de verificación), name: nombre o razón social }: si mandas party, id Y name son obligatorios. Es obligatorio SIN aplicaciones; con aplicaciones puedes omitirlo (es el proveedor de esas compras; todas del mismo, si no 400 code FDN-COMPROBANTE-TERCEROS). date YYYY-MM-DD: día real, no futuro (400 FDN-COMPROBANTE-FECHA-FUTURA), no en período cerrado (409 FDN-PERIODO-CONGELADO). bankAccountId: de list_bank_accounts; sin él se usa la cuenta por defecto (caja si method es efectivo, banco en lo demás) y sin cuenta por defecto responde 400 code FDN-SIN-CUENTA-DE-DINERO-POR-DEFECTO (pídele a la persona que diga la cuenta). method, reference y note quedan en el pago.\nErrores: los de fusion-dian llegan con status 400 (validación) o 409 (conflicto), success: false, error (texto) y code / fdnCode = el código FDN-… ; un rechazo de una compra trae index = posición de la aplicación y no gasta número (400 FDN-PAGO-EXCEDE-SALDO, 400 FDN-PAGO-INVALIDO, 409 FDN-COMPRA-NO-PAGABLE…).\nUna compra marcada «pagada» a mano sin comprobante de egreso (state 'paidWithoutPayment' en list_payables) se paga igual que cualquier otra: el egreso se aplica DIRECTO sobre ella, sin pasarla antes a 'pending'. Después queda 'completed' si el egreso cubrió el saldo o 'pending' si fue parcial. Si ese egreso se anula después (void_treasury_voucher), la compra queda 'pending' (por pagar): no vuelve a «pagada a mano».\n409 FDN-COMPRA-YA-PAGADA: esa compra no recibe el egreso: NO repitas el egreso ni la cambies. Tiene dos casos; mira la compra con get_purchase_payments: (a) payments trae un pago con voucher (comprobante de egreso) y balance 0 → YA está pagada; (b) la compra figura pagada y su fecha está dentro de los saldos iniciales de la empresa (hasta openingThrough, que devuelve list_payables) → su pago ya está en esos saldos y no se le registra un egreso.\nRespuestas: 201 creado (data.voucher con number CE-n y status applied); 200 en dryRun o si ya estaba (replayed: true). 202 con data.pending: true NO es error ni éxito: quedó en proceso y se termina solo en unos minutos; NO lo registres por otra vía: repite la misma llamada (mismo requestId) más tarde o búscalo con list_treasury_vouchers. 409 FDN-COMPROBANTE-NO-APLICADO: una compra cambió en medio; el comprobante quedó anulado con su número gastado; revisa y crea otro con un requestId nuevo (derivado de lo mismo + un sufijo, p. ej. '-r2'). Un campo que no existe → 400 FIELD_NOT_ALLOWED. Un egreso mal grabado se anula con void_treasury_voucher (solo el token de un propietario, con motivo y la aprobación de la persona); con otro token, la persona lo anula desde la web.",
+      "description": "Registrar un COMPROBANTE DE EGRESO (CE): el pago a un proveedor o un gasto que sale de un banco o una caja (POST /api/treasury/disbursements). Requiere purchases:write y la contabilidad activada (si no: 403 PLAN_MODULE_REQUIRED o 409 FDN_NOT_ENABLED / FDN_MIXED_OWNERSHIP / FDN-CONTABILIDAD-APAGADA / FDN-CONTABILIDAD-EN-SOMBRA). Es la ÚNICA forma de pagar una compra con libros: el pago queda en la compra y en los libros.\nrequestId es OBLIGATORIO (8 a 100 letras, números, guion o guion bajo), uno por cada egreso. Hazlo DETERMINISTA a partir de la línea de origen (p. ej. 'ce-' + cuenta + fecha + número de línea del extracto + purchaseId, o un hash de eso), NUNCA aleatorio: así repetir un lote entero no duplica nada. Si la llamada falla por red, tarda o responde 202 / 503, repítela con el MISMO requestId y el MISMO contenido: no duplica (responde 200 con replayed: true). Con otro contenido responde 409 FDN-SOLICITUD-DISTINTA. ⚠️ Un replayed: true NO garantiza que el pago cuente: revisa data.voucher.status; si es 'voided' (ese comprobante se anuló en la web) el pago NO está registrado: confírmalo con la persona y, si hay que registrarlo de nuevo, usa otro requestId. Solo status 'applied' es un pago hecho.\nFlujo: primero con dryRun: true (valida todo, no gasta número ni escribe; data.voucher sale con id y number en null y data.documents trae el saldo antes y después de cada compra), muéstrale a la persona la tabla, y solo con su aprobación repite SIN dryRun con el mismo requestId.\napplications: [{ purchaseId, amount }] = las compras que se pagan (purchaseId es el _id de la compra; los saldos salen de list_payables o get_purchase_payments). concepts: [{ kind, description, amount, ... }] = lo que no es una compra: kind 'advance' (anticipo a proveedor), 'expense' (gasto, con conceptId; acepta vat = IVA descontable, mayor que 0 y menor que amount, que sigue siendo lo que salió del banco), 'account' (con account: una cuenta contable que reciba movimientos, p. ej. una comisión bancaria o el 4x1000). Al menos una aplicación o un concepto; máximo 50 aplicaciones y 20 conceptos; una compra no se repite. Montos en texto decimal ('2380000.00') o número con máximo dos decimales; nunca se redondea.\nparty { id: NIT o cédula (solo dígitos, sin dígito de verificación), name: nombre o razón social }: si mandas party, id Y name son obligatorios. Es obligatorio SIN aplicaciones; con aplicaciones puedes omitirlo (es el proveedor de esas compras; todas del mismo, si no 400 code FDN-COMPROBANTE-TERCEROS). date YYYY-MM-DD: día real, no futuro (400 FDN-COMPROBANTE-FECHA-FUTURA), no en período cerrado (409 FDN-PERIODO-CONGELADO). bankAccountId: de list_bank_accounts; sin él se usa la cuenta por defecto (caja si method es efectivo, banco en lo demás) y sin cuenta por defecto responde 400 code FDN-SIN-CUENTA-DE-DINERO-POR-DEFECTO (pídele a la persona que diga la cuenta). method, reference y note quedan en el pago.\nAjuste al peso (rounding { amount }): cuando el banco movió unos centavos o pesos distintos de lo que se aplica a las compras, la diferencia va en rounding.amount CON SIGNO (lo que salió del banco menos lo aplicado; p. ej. '-0.40' si salió $0,40 menos). El total del egreso = aplicaciones + conceptos + rounding.amount. Solo con al menos una aplicación. Es UN ajuste por comprobante y se mide POR DOCUMENTO: es el de la ÚLTIMA aplicación, no pasa del tope de la empresa para un documento (por defecto $1.000; lo cambia la empresa en Ajustes de contabilidad y con 0 queda apagado; NO se multiplica por el número de aplicaciones) y es menor que la plata que de verdad se movió por ese documento: si no, 400 FDN-AJUSTE-EXCEDE-TOPE. No lo uses para cuadrar diferencias reales: eso es un abono parcial o un anticipo. Si el pago viene de una línea del extracto, usa create_voucher_from_bank_line, que calcula el ajuste y deja la línea cruzada.\nErrores: los de fusion-dian llegan con status 400 (validación) o 409 (conflicto), success: false, error (texto) y code / fdnCode = el código FDN-… ; un rechazo de una compra trae index = posición de la aplicación y no gasta número (400 FDN-PAGO-EXCEDE-SALDO, 400 FDN-PAGO-INVALIDO, 409 FDN-COMPRA-NO-PAGABLE…).\nAnticipo y factura después: si a un proveedor ya se le pagó un anticipo (concepto advance) y luego llega su factura, NO uses create_disbursement para la parte cubierta por el anticipo (sacaría dinero del banco otra vez) ni anules el anticipo: aplícalo con apply_advance_to_purchase y paga con create_disbursement solo el saldo que quede.\nUna compra marcada «pagada» a mano sin comprobante de egreso (state 'paidWithoutPayment' en list_payables) se paga igual que cualquier otra: el egreso se aplica DIRECTO sobre ella, sin pasarla antes a 'pending'. Después queda 'completed' si el egreso cubrió el saldo o 'pending' si fue parcial. Si ese egreso se anula después (void_treasury_voucher), la compra queda 'pending' (por pagar): no vuelve a «pagada a mano».\n409 FDN-COMPRA-YA-PAGADA: esa compra no recibe el egreso: NO repitas el egreso ni la cambies. Tiene dos casos; mira la compra con get_purchase_payments: (a) payments trae un pago con voucher (comprobante de egreso) y balance 0 → YA está pagada; (b) la compra figura pagada y su fecha está dentro de los saldos iniciales de la empresa (hasta openingThrough, que devuelve list_payables) → su pago ya está en esos saldos y no se le registra un egreso.\nRespuestas: 201 creado (data.voucher con number CE-n y status applied); 200 en dryRun o si ya estaba (replayed: true). 202 con data.pending: true NO es error ni éxito: quedó en proceso y se termina solo en unos minutos; NO lo registres por otra vía: repite la misma llamada (mismo requestId) más tarde o búscalo con list_treasury_vouchers. 409 FDN-COMPROBANTE-NO-APLICADO: una compra cambió en medio; el comprobante quedó anulado con su número gastado; revisa y crea otro con un requestId nuevo (derivado de lo mismo + un sufijo, p. ej. '-r2'). Un campo que no existe → 400 FIELD_NOT_ALLOWED. Un egreso mal grabado se anula con void_treasury_voucher (solo el token de un propietario o un contador, con motivo, dryRun primero y la aprobación de la persona); con otro token, la persona lo anula desde la web.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1758,6 +1822,30 @@
                 "amount"
               ]
             }
+          },
+          "rounding": {
+            "description": "Ajuste al peso (solo con al menos una aplicación). Sin él o null: sin ajuste",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "description": "Ajuste al peso con signo, ej. '-0.40' (lo que movió el banco menos lo aplicado)",
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "amount"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1769,7 +1857,7 @@
     },
     {
       "name": "create_disbursement_batch",
-      "description": "Pagar VARIAS compras de una vez: un LOTE de comprobantes de egreso (POST /api/treasury/disbursements/batch). Requiere purchases:write y la contabilidad activada (si no: 403 PLAN_MODULE_REQUIRED o 409 FDN_NOT_ENABLED / FDN_MIXED_OWNERSHIP / FDN-CONTABILIDAD-APAGADA). Solo compras (rows): sin conceptos ni anticipos (para eso, create_disbursement). De 1 a 100 filas; una compra va una sola vez por lote.\nSIEMPRE EN DOS PASOS, con el MISMO batchKey y el MISMO contenido. Paso 1, SIMULAR: dryRun: true (no escribe nada ni gasta números). Lee data.batch.rows[] FILA POR FILA (una por cada fila que mandaste, en su orden): status 'planned' (con date, amount y voucher = el índice del egreso en que saldrá) o 'refused' (con code y message: esa compra NO se pagará; p. ej. FDN-COMPRA-YA-PAGADA, FDN-PERIODO-CONGELADO, FDN-PAGO-EXCEDE-SALDO, FDN-COMPRA-NO-EXISTE, FDN-COMPROBANTE-TERCEROS si el proveedor no tiene NIT numérico). data.batch.vouchers[] son los egresos que se crearán (party, date, total, applications con balanceBefore y balanceAfter) y data.batch.totals { rows, planned, refused, vouchers, amount } el resumen. Muéstrale a la persona los egresos, el total Y las filas rechazadas con su motivo. Paso 2, EJECUTAR, solo con su aprobación: la misma llamada con dryRun: false y planToken = data.batch.planToken de la simulación. Sin planToken: 400 FDN-LOTE-SIN-SIMULAR. Si no quedó nada que ejecutar (planToken null o todo rechazado): 400 FDN-LOTE-VACIO (cuando el servicio lo manda, con batch = el plan y el motivo de cada fila).\n409 FDN-LOTE-PLAN-CAMBIO al ejecutar: algo cambió desde la simulación (un saldo, una nota, un período cerrado). NO se escribió nada. La respuesta trae en batch el plan NUEVO completo con su planToken: vuelve a mostrárselo a la persona y, si lo aprueba, ejecuta con ese planToken nuevo. Nunca ejecutes un plan que la persona no vio.\nbatchKey es OBLIGATORIO (8 a 100 letras, números, guion o guion bajo) y es la identidad del lote: hazlo DETERMINISTA (p. ej. 'lote-' + fecha + un hash de las compras), nunca aleatorio. Repetir el mismo batchKey con el mismo contenido NO duplica: si el lote ya terminó responde su resultado guardado (replayed: true); con otro contenido, 409 FDN-SOLICITUD-DISTINTA. La ejecución es síncrona y se espera hasta 90 segundos, sin reintento automático. Si la EJECUCIÓN se corta (red, tiempo de espera, o 503 con batchKey y el texto «No se recibió la respuesta del lote»: ese 503 NO trae retryable ni Retry-After porque todavía no hay que repetir), NO lo reenvíes con otra clave y NO pagues esas compras por otra vía: consulta get_disbursement_batch con ese batchKey (GET /treasury/disbursements/batch/{batchKey}); si no existe (404) o sale stale: true, repite la MISMA llamada (misma clave, mismo contenido); si está 'running', espera y vuelve a consultar; si está 'done', ese es el resultado. 409 FDN-LOTE-EN-CURSO: ese lote (u otro de la empresa; batchKey dice cuál) se está registrando: espera y consulta, no mandes otro.\ngrouping: 'supplier' (por defecto) = un egreso por cada proveedor y fecha; 'purchase' = un egreso por compra. Fecha de cada egreso: rows[i].date si viene; si no, date del lote («misma fecha para todas»); si no, la fecha de la compra. amount de una fila: lo que se le paga (texto decimal como '2380000.00', o número con máximo dos decimales); sin amount (o null) se paga TODO su saldo. bankAccountId (de list_bank_accounts; sin él, la cuenta por defecto: sin cuenta por defecto, 400 FDN-SIN-CUENTA-DE-DINERO-POR-DEFECTO), method, reference y note van iguales a todos los egresos del lote.\nResultado de la ejecución (200 aunque haya filas fallidas): data.batch.status ('done'), data.batch.totals { applied, refused, notApplied, pending, inProgress, vouchers, vouchersApplied, amountApplied } y rows[] con status: 'applied' (pagada; voucher { id, number: CE-n }), 'refused' (no se pagó y no gastó número: code y message; FDN-LOTE-EGRESO-NO-REGISTRADO = cayó porque otra compra de su mismo egreso fue rechazada), 'notApplied' (su egreso tomó número pero quedó ANULADO porque una compra cambió en medio: voucher { id, number } es el anulado; la compra NO quedó pagada), 'pending' (no se intentó) o 'inProgress' (su egreso quedó a medias y se termina solo). Informa a la persona fila por fila; NO des el lote por pagado solo porque respondió 200. Para reintentar las filas fallidas: un lote NUEVO, con OTRO batchKey y solo esas filas, simulando primero.\nCupo del empleado por API (es por cantidad y por hora; no hay tope por monto): la EJECUCIÓN de un lote cuenta UNA creación por FILA (aunque varias filas terminen en un solo egreso). Si las filas no caben en lo que le queda al usuario en la hora responde 429 API_QUOTA_EXCEEDED sin registrar nada, también en la simulación, que solo comprueba y nunca gasta. Solo gasta el lote que de verdad se recorrió: un rechazo (400, 403, 409, 503) devuelve el cupo, y repetir un lote ya terminado (replayed: true) no cobra otra vez. El propietario no tiene tope.\nCampos: esta herramienta es ESTRICTA. Un campo que no existe o está mal escrito, en la raíz o en una fila (p. ej. ammount en vez de amount), hace fallar la llamada ANTES de enviarla: nunca se descarta en silencio (una fila sin amount se pagaría por todo su saldo). Llamando a la API directamente, lo mismo responde 400 FIELD_NOT_ALLOWED. Sin batchKey válido o con dryRun que no es booleano: 400 BATCH_KEY_REQUIRED / BATCH_DRY_RUN_REQUIRED.",
+      "description": "Pagar VARIAS compras de una vez: un LOTE de comprobantes de egreso (POST /api/treasury/disbursements/batch). Requiere purchases:write y la contabilidad activada (si no: 403 PLAN_MODULE_REQUIRED o 409 FDN_NOT_ENABLED / FDN_MIXED_OWNERSHIP / FDN-CONTABILIDAD-APAGADA). Solo compras (rows): sin conceptos ni anticipos (para eso, create_disbursement). De 1 a 100 filas; una compra va una sola vez por lote.\nSIEMPRE EN DOS PASOS, con el MISMO batchKey y el MISMO contenido. Paso 1, SIMULAR: dryRun: true (no escribe nada ni gasta números). Lee data.batch.rows[] FILA POR FILA (una por cada fila que mandaste, en su orden): status 'planned' (con date, amount y voucher = el índice del egreso en que saldrá) o 'refused' (con code y message: esa compra NO se pagará; p. ej. FDN-COMPRA-YA-PAGADA, FDN-PERIODO-CONGELADO, FDN-PAGO-EXCEDE-SALDO, FDN-COMPRA-NO-EXISTE, FDN-COMPROBANTE-TERCEROS si el proveedor no tiene NIT numérico). data.batch.vouchers[] son los egresos que se crearán (party, date, total, applications con balanceBefore y balanceAfter) y data.batch.totals { rows, planned, refused, vouchers, amount } el resumen. Muéstrale a la persona los egresos, el total Y las filas rechazadas con su motivo. Paso 2, EJECUTAR, solo con su aprobación: la misma llamada con dryRun: false y planToken = data.batch.planToken de la simulación. Sin planToken: 400 FDN-LOTE-SIN-SIMULAR. Si no quedó nada que ejecutar (planToken null o todo rechazado): 400 FDN-LOTE-VACIO (cuando el servicio lo manda, con batch = el plan y el motivo de cada fila).\n409 FDN-LOTE-PLAN-CAMBIO al ejecutar: algo cambió desde la simulación (un saldo, una nota, un período cerrado). NO se escribió nada. La respuesta trae en batch el plan NUEVO completo con su planToken: vuelve a mostrárselo a la persona y, si lo aprueba, ejecuta con ese planToken nuevo. Nunca ejecutes un plan que la persona no vio.\nbatchKey es OBLIGATORIO (8 a 100 letras, números, guion o guion bajo) y es la identidad del lote: hazlo DETERMINISTA (p. ej. 'lote-' + fecha + un hash de las compras), nunca aleatorio. Repetir el mismo batchKey con el mismo contenido NO duplica: si el lote ya terminó responde su resultado guardado (replayed: true); con otro contenido, 409 FDN-SOLICITUD-DISTINTA. La ejecución es síncrona y se espera hasta 90 segundos, sin reintento automático. Si la EJECUCIÓN se corta (red, tiempo de espera, o 503 con batchKey y el texto «No se recibió la respuesta del lote»: ese 503 NO trae retryable ni Retry-After porque todavía no hay que repetir), NO lo reenvíes con otra clave y NO pagues esas compras por otra vía: consulta get_disbursement_batch con ese batchKey (GET /treasury/disbursements/batch/{batchKey}); si no existe (404) o sale stale: true, repite la MISMA llamada (misma clave, mismo contenido); si está 'running', espera y vuelve a consultar; si está 'done', ese es el resultado. 409 FDN-LOTE-EN-CURSO: ese lote (u otro de la empresa; batchKey dice cuál) se está registrando: espera y consulta, no mandes otro.\ngrouping: 'supplier' (por defecto) = un egreso por cada proveedor y fecha; 'purchase' = un egreso por compra. Fecha de cada egreso: rows[i].date si viene; si no, date del lote («misma fecha para todas»); si no, la fecha de la compra. amount de una fila: lo que se le paga (texto decimal como '2380000.00', o número con máximo dos decimales); sin amount (o null) se paga TODO su saldo. bankAccountId (de list_bank_accounts; sin él, la cuenta por defecto: sin cuenta por defecto, 400 FDN-SIN-CUENTA-DE-DINERO-POR-DEFECTO), method, reference y note van iguales a todos los egresos del lote.\nResultado de la ejecución (200 aunque haya filas fallidas): data.batch.status ('done'), data.batch.totals { applied, refused, notApplied, pending, inProgress, vouchers, vouchersApplied, amountApplied } y rows[] con status: 'applied' (pagada; voucher { id, number: CE-n }), 'refused' (no se pagó y no gastó número: code y message; FDN-LOTE-EGRESO-NO-REGISTRADO = cayó porque otra compra de su mismo egreso fue rechazada), 'notApplied' (su egreso tomó número pero quedó ANULADO porque una compra cambió en medio: voucher { id, number } es el anulado; la compra NO quedó pagada), 'pending' (no se intentó) o 'inProgress' (su egreso quedó a medias y se termina solo). Informa a la persona fila por fila; NO des el lote por pagado solo porque respondió 200. Para reintentar las filas fallidas: un lote NUEVO, con OTRO batchKey y solo esas filas, simulando primero.\nCupo del empleado por API (es por cantidad y por hora; no hay tope por monto): la EJECUCIÓN de un lote cuenta UNA creación por FILA (aunque varias filas terminen en un solo egreso). Si las filas no caben en lo que le queda al usuario en la hora responde 429 API_QUOTA_EXCEEDED sin registrar nada, también en la simulación, que solo comprueba y nunca gasta. Solo gasta el lote que de verdad se recorrió: un rechazo (400, 403, 409, 503) devuelve el cupo, y repetir un lote ya terminado (replayed: true) no cobra otra vez. El propietario no tiene tope.\nLote atado a una LÍNEA DEL EXTRACTO (reconciliation { id, line, rev }): para una salida del banco que pagó a VARIOS proveedores. id = la conciliación, line = el número de la línea (una salida), rev = el de la última lectura (get_reconciliation). Con reconciliation NO mandes date, rows[].date ni bankAccountId (400): la fecha de todos los egresos es la de la línea y la cuenta de dinero es la de la conciliación. La simulación trae data.batch.reconciliation { lineAmount, planned, difference, willMatch }: SOLO se puede ejecutar un lote que cuadra con la línea (difference '0.00'); si no cuadra, planToken sale null y ejecutar responde 400 FDN-LINEA-NO-CUADRA: cambia montos o filas (el lote no lleva anticipos ni ajuste al peso). Rechazos previos: 409 FDN-CONCILIACION-CERRADA, 409 FDN-CONFLICTO (rev viejo: vuelve a leer), 409 FDN-LINEA-YA-CRUZADA, 404 FDN-LINEA-NO-EXISTE. 409 FDN-LINEA-CON-COMPROBANTE (también al simular): esa línea ya tiene un comprobante vivo, o los egresos de OTRO lote (voucher, vouchers[] y batchKey lo dicen; voucher null = otra solicitud la está registrando ahora mismo: espera y vuelve a simular): no registres otro; cruza la línea con lo que ya existe o anúlalo. Un lote atado que queda A MEDIAS conserva su línea: nadie más puede registrarla hasta que ese lote se retome con su MISMO batchKey (o sus egresos se anulen). Al terminar, si TODAS las filas quedaron applied, la línea queda cruzada sola: data.batch.reconciliation.match { matched: true }. Si alguna no quedó aplicada, NO se cruza (match { matched: false, code: 'FDN-LOTE-INCOMPLETO', message }): los egresos que sí quedaron siguen en libros; completa lo que falta y cruza la línea a mano con match_reconciliation_lines. Para una salida que paga a UN solo proveedor usa create_voucher_from_bank_line.\nCampos: esta herramienta es ESTRICTA. Un campo que no existe o está mal escrito, en la raíz o en una fila (p. ej. ammount en vez de amount), hace fallar la llamada ANTES de enviarla: nunca se descarta en silencio (una fila sin amount se pagaría por todo su saldo). Llamando a la API directamente, lo mismo responde 400 FIELD_NOT_ALLOWED. Sin batchKey válido o con dryRun que no es booleano: 400 BATCH_KEY_REQUIRED / BATCH_DRY_RUN_REQUIRED.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1812,6 +1900,34 @@
           },
           "note": {
             "type": "string"
+          },
+          "reconciliation": {
+            "description": "Ata el lote a una línea del extracto: fecha y cuenta de dinero salen de ella y, si todo queda aplicado, la línea queda cruzada. Con él no van date, rows[].date ni bankAccountId",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "id de la conciliación (list_reconciliations)"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Número de la línea del extracto (una salida)"
+              },
+              "rev": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "rev de la última lectura de la conciliación (get_reconciliation)"
+              }
+            },
+            "required": [
+              "id",
+              "line",
+              "rev"
+            ],
+            "additionalProperties": false
           },
           "rows": {
             "minItems": 1,
@@ -2012,28 +2128,75 @@
       "group": "fragments"
     },
     {
-      "name": "create_invoice",
-      "description": "Crear factura electrónica (POST /api/invoices, formato DIAN). Requiere customer con identification_number, invoice_lines no vacío y legal_monetary_totals.payable_amount > 0.\nInventario (solo empresas con el inventario encendido): para que una línea descuente existencias manda inventory: [{ line, itemId }] (line = posición en invoice_lines desde 1; itemId = el _id del producto si no tiene variantes, o el _id de la variante; el producto debe tener «Maneja inventario»). La respuesta trae inventoryApplied: [{ line, itemId, applied, reason? }]: una marca con applied false NO descontó inventario y la factura se emitió igual (reason: not-tracked = ese producto no es de la empresa o no maneja inventario; line-not-found; duplicate-line; invalid; not-available = la empresa no factura donde vive el inventario). Si la empresa tiene la facturación en el servicio nuevo pero el inventario apagado, mandar marcas válidas responde 409 FDN-INVENTARIO-APAGADO antes de gastar número: reintenta sin inventory. Sin inventory, nada cambia.",
+      "name": "create_internal_invoice",
+      "description": "Crear un DOCUMENTO INTERNO de venta (POST /api/invoices/internal). NO es una factura electrónica: NO se envía a la DIAN, NO gasta consecutivo de la resolución ni documentos del plan, y NO tiene validez fiscal frente a la DIAN. Es un soporte interno de la venta con su propia numeración (prefijo VI). Para la factura electrónica usa create_invoice. Requiere invoices:write.\nSolo existe con las ventas de la empresa en el servicio nuevo de facturación (si no, 409 FDN_NOT_ENABLED) y con el documento interno encendido (ver get_internal_invoice_status).\nOBLIGATORIO: requestId (de 8 a 100 letras, números, guion o guion bajo; uno por intento, el mismo si reintentas la misma venta: así un reintento no duplica el documento), customer (identification_number, name, type_document_identification_id), invoice_lines (al menos una), legal_monetary_totals y tax_totals. Mismo formato de líneas, impuestos y cuadre al centavo que create_invoice (el servidor recalcula con tolerancia cero; si necesitas un total redondo, ajusta el precio unitario).\nOPCIONAL: date, time, payment_form, notes, quotationId (cotización de origen), inventory ([{ line, itemId }], solo con el inventario encendido).\nResponde 201 con el documento (id, número asignado en assignedNumber, internal: true, docLabel) o replayed: true si el requestId ya se había usado con el mismo cuerpo. El PDF está en GET /api/invoices/internal/:id/pdf (por la API; no hay herramienta MCP para el PDF).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "requestId": {
+            "type": "string",
+            "description": "Identificador del intento: de 8 a 100 letras, números, guion o guion bajo. Reintentar con el mismo valor no duplica el documento"
+          },
           "customer": {
             "type": "object",
             "properties": {
               "identification_number": {
-                "type": "string",
-                "description": "NIT o cédula del cliente"
+                "description": "NIT o cédula del cliente, sin dígito de verificación",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "dv": {
+                "description": "Dígito de verificación del NIT (si falta, el servidor lo calcula)",
+                "type": [
+                  "string",
+                  "number"
+                ]
               },
               "name": {
-                "type": "string"
+                "type": "string",
+                "description": "Nombre o razón social"
+              },
+              "type_document_identification_id": {
+                "type": "number",
+                "description": "Tipo de documento: 3 = cédula, 6 = NIT (catálogo DIAN del proveedor)"
               },
               "email": {
                 "type": "string"
+              },
+              "phone": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "merchant_registration": {
+                "description": "Matrícula mercantil; 0000000-00 si no tiene",
+                "type": "string"
+              },
+              "type_organization_id": {
+                "description": "1 = persona jurídica, 2 = persona natural",
+                "type": "number"
+              },
+              "type_liability_id": {
+                "description": "Responsabilidad fiscal, ej. 117 = no responsable",
+                "type": "number"
+              },
+              "type_regime_id": {
+                "description": "1 = responsable de IVA, 2 = no responsable",
+                "type": "number"
+              },
+              "municipality_id": {
+                "description": "Municipio (id del proveedor). Si falta, sale del contacto del CRM",
+                "type": "number"
               }
             },
             "required": [
-              "identification_number"
+              "identification_number",
+              "name",
+              "type_document_identification_id"
             ],
             "additionalProperties": {}
           },
@@ -2042,26 +2205,274 @@
             "type": "array",
             "items": {
               "type": "object",
-              "properties": {},
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "code": {
+                  "description": "Código o SKU del ítem",
+                  "type": "string"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "unit_measure_id": {
+                  "type": "number",
+                  "description": "Unidad de medida, ej. 70 = unidad"
+                },
+                "type_item_identification_id": {
+                  "type": "number",
+                  "description": "Estándar del código del ítem, ej. 4 = estándar del contribuyente"
+                },
+                "free_of_charge_indicator": {
+                  "type": "boolean",
+                  "description": "true solo si la línea es un obsequio"
+                },
+                "invoiced_quantity": {
+                  "description": "Cantidad",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "base_quantity": {
+                  "description": "Cantidad base del precio (normalmente igual a invoiced_quantity)",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "price_amount": {
+                  "description": "Precio unitario sin impuestos",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "line_extension_amount": {
+                  "description": "Total de la línea sin impuestos",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "tax_totals": {
+                  "description": "Impuestos de la línea. Omítelo si la línea no lleva impuesto",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "tax_id": {
+                        "type": "number",
+                        "description": "1 = IVA"
+                      },
+                      "percent": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "taxable_amount": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "tax_amount": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "tax_id",
+                      "percent",
+                      "taxable_amount",
+                      "tax_amount"
+                    ],
+                    "additionalProperties": {}
+                  }
+                },
+                "allowance_charges": {
+                  "description": "Descuentos o cargos de la línea",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "charge_indicator": {
+                        "type": "boolean",
+                        "description": "false = descuento, true = cargo"
+                      },
+                      "allowance_charge_reason": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "base_amount": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "charge_indicator",
+                      "allowance_charge_reason",
+                      "amount",
+                      "base_amount"
+                    ],
+                    "additionalProperties": {}
+                  }
+                }
+              },
+              "required": [
+                "description",
+                "unit_measure_id",
+                "type_item_identification_id",
+                "free_of_charge_indicator",
+                "invoiced_quantity",
+                "base_quantity",
+                "price_amount",
+                "line_extension_amount"
+              ],
               "additionalProperties": {}
             },
-            "description": "Líneas de la factura en formato DIAN"
+            "description": "Líneas del documento en formato DIAN, igual que create_invoice"
           },
           "legal_monetary_totals": {
             "type": "object",
             "properties": {
+              "line_extension_amount": {
+                "description": "Suma de las líneas sin impuestos",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "tax_exclusive_amount": {
+                "description": "Base gravable: suma de las líneas que llevan impuesto",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "tax_inclusive_amount": {
+                "description": "Total con impuestos",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "allowance_total_amount": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "charge_total_amount": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
               "payable_amount": {
-                "type": "number",
-                "description": "Total a pagar (> 0)"
+                "description": "Total a pagar (> 0)",
+                "type": [
+                  "string",
+                  "number"
+                ]
               }
             },
             "required": [
+              "line_extension_amount",
+              "tax_exclusive_amount",
+              "tax_inclusive_amount",
               "payable_amount"
             ],
             "additionalProperties": {}
           },
+          "tax_totals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tax_id": {
+                  "type": "number",
+                  "description": "1 = IVA"
+                },
+                "percent": {
+                  "description": "Tarifa, ej. 19.00",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "taxable_amount": {
+                  "description": "Base de esa tarifa",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "tax_amount": {
+                  "description": "Impuesto de esa tarifa",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "tax_id",
+                "percent",
+                "taxable_amount",
+                "tax_amount"
+              ],
+              "additionalProperties": {}
+            },
+            "description": "Impuestos del documento, un grupo por tributo y tarifa. Lista vacía si nada lleva impuesto"
+          },
+          "payment_form": {
+            "description": "Forma de pago. Si se omite: contado, efectivo, vencimiento el día de emisión",
+            "type": "object",
+            "properties": {
+              "payment_form_id": {
+                "description": "1 = contado, 2 = crédito. Si falta se deriva de las fechas",
+                "type": "number"
+              },
+              "payment_method_id": {
+                "type": "number",
+                "description": "Medio de pago DIAN: 10 = efectivo, 47 = transferencia débito, 48 = tarjeta crédito"
+              },
+              "payment_due_date": {
+                "type": "string",
+                "description": "Vencimiento (YYYY-MM-DD). Igual a date si es de contado"
+              },
+              "duration_measure": {
+                "description": "Días de plazo; 0 de contado",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              }
+            },
+            "required": [
+              "payment_method_id",
+              "payment_due_date"
+            ],
+            "additionalProperties": {}
+          },
           "date": {
-            "description": "Fecha de emisión (YYYY-MM-DD)",
+            "description": "Fecha del documento (YYYY-MM-DD). Por defecto, hoy",
+            "type": "string"
+          },
+          "time": {
+            "description": "Hora del documento (HH:MM:SS, 24 horas). Por defecto, la hora actual de la empresa",
             "type": "string"
           },
           "notes": {
@@ -2089,6 +2500,457 @@
             }
           },
           "quotationId": {
+            "description": "_id de la cotización de la que sale el documento (opcional). Debe ser de esta organización y no estar anulada ni rechazada",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "customer",
+          "invoice_lines",
+          "legal_monetary_totals",
+          "tax_totals"
+        ],
+        "additionalProperties": {}
+      },
+      "group": "invoices"
+    },
+    {
+      "name": "create_invoice",
+      "description": "Emitir una factura electrónica de venta ante la DIAN (POST /api/invoices). EMITE DE VERDAD y gasta consecutivo: no hay modo de prueba. Requiere invoices:write.\nOBLIGATORIO: customer (identification_number, name, type_document_identification_id), invoice_lines (al menos una, con unit_measure_id, invoiced_quantity, base_quantity, price_amount, line_extension_amount, description, type_item_identification_id, free_of_charge_indicator), legal_monetary_totals (line_extension_amount, tax_exclusive_amount, tax_inclusive_amount, payable_amount > 0) y tax_totals (los impuestos del documento; lista vacía si nada lleva impuesto).\nOPCIONAL, lo completa el servidor: date (hoy), time (la hora actual de la empresa) y payment_form (si no viene: contado, medio de pago 10 = efectivo, vencimiento el día de emisión). Si mandas payment_form, va completo: payment_method_id y payment_due_date (con vencimiento posterior a date queda a crédito). El prefijo, el número y la resolución los pone el servidor: no los mandes.\nCUADRE (el servidor lo recalcula al centavo, con tolerancia cero; no redondees al peso ni despejes la base desde el total): los montos van como número o como texto con punto decimal y máximo 2 decimales. Cada línea: line_extension_amount = round2(invoiced_quantity × price_amount − descuento de la línea); su IVA = round2(line_extension_amount × tarifa / 100), con taxable_amount = line_extension_amount, y va en el tax_totals de la línea. El tax_totals del documento lleva, por tarifa, la SUMA de las bases y de los impuestos de sus líneas. legal_monetary_totals: line_extension_amount y tax_exclusive_amount = suma de las líneas; tax_inclusive_amount = tax_exclusive_amount + impuestos; payable_amount = tax_inclusive_amount − allowance_total_amount + charge_total_amount, SIN restar retenciones. El descuento de una línea va en el allowance_charges de ESA línea, nunca en allowance_total_amount. Ejemplo: 350 × 287.39 al 19 % → línea 100586.50, IVA 19111.44, payable_amount 119697.94. Si necesitas un total redondo, ajusta el precio unitario, no los totales. Hoy lo que no cuadra queda registrado; más adelante responderá 400 INVOICE_TOTALS_MISMATCH (trae field, esperado y recibido) antes de gastar número.\nErrores antes de gastar número (400): INVALID_FIELD_TYPE (un objeto o lista llegó con otro tipo; trae field), INVALID_FIELD_VALUE (trae field), INVOICE_VALIDATION (faltan campos; trae paths) y los del cliente o la cotización (traen field).\nCuenta de ingreso por línea (solo empresas con la contabilidad encendida; opcional): incomeAccounts: [{ line, account }] manda la base de esas líneas a otra cuenta de ingresos (clase 4) del catálogo de la empresa, ej. { line: 1, account: \"41550501\" } (line = posición en invoice_lines desde 1; las cuentas salen de list_accounting_accounts). Las líneas sin marca van a la cuenta de ventas de siempre. No cambia la factura ante la DIAN. Con la contabilidad apagada, o con una cuenta que no existe, no es de ingresos o no recibe movimientos, la factura NO se emite y no gasta número.\nInventario (solo empresas con el inventario encendido): para que una línea descuente existencias manda inventory: [{ line, itemId }] (line = posición en invoice_lines desde 1; itemId = el _id del producto si no tiene variantes, o el _id de la variante; el producto debe tener «Maneja inventario»). La respuesta trae inventoryApplied: [{ line, itemId, applied, reason? }]: una marca con applied false NO descontó inventario y la factura se emitió igual (reason: not-tracked = ese producto no es de la empresa o no maneja inventario; line-not-found; duplicate-line; invalid; not-available = la empresa no factura donde vive el inventario). Si la empresa tiene la facturación en el servicio nuevo pero el inventario apagado, mandar marcas válidas responde 409 FDN-INVENTARIO-APAGADO antes de gastar número: reintenta sin inventory. Sin inventory, nada cambia.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "customer": {
+            "type": "object",
+            "properties": {
+              "identification_number": {
+                "description": "NIT o cédula del cliente, sin dígito de verificación",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "dv": {
+                "description": "Dígito de verificación del NIT (si falta, el servidor lo calcula)",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "Nombre o razón social"
+              },
+              "type_document_identification_id": {
+                "type": "number",
+                "description": "Tipo de documento: 3 = cédula, 6 = NIT (catálogo DIAN del proveedor)"
+              },
+              "email": {
+                "description": "Correo al que se envía la factura",
+                "type": "string"
+              },
+              "phone": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "merchant_registration": {
+                "description": "Matrícula mercantil; 0000000-00 si no tiene",
+                "type": "string"
+              },
+              "type_organization_id": {
+                "description": "1 = persona jurídica, 2 = persona natural",
+                "type": "number"
+              },
+              "type_liability_id": {
+                "description": "Responsabilidad fiscal, ej. 117 = no responsable",
+                "type": "number"
+              },
+              "type_regime_id": {
+                "description": "1 = responsable de IVA, 2 = no responsable",
+                "type": "number"
+              },
+              "municipality_id": {
+                "description": "Municipio (id del proveedor). Si falta, sale del contacto del CRM",
+                "type": "number"
+              }
+            },
+            "required": [
+              "identification_number",
+              "name",
+              "type_document_identification_id"
+            ],
+            "additionalProperties": {}
+          },
+          "invoice_lines": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "code": {
+                  "description": "Código o SKU del ítem",
+                  "type": "string"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "unit_measure_id": {
+                  "type": "number",
+                  "description": "Unidad de medida, ej. 70 = unidad"
+                },
+                "type_item_identification_id": {
+                  "type": "number",
+                  "description": "Estándar del código del ítem, ej. 4 = estándar del contribuyente"
+                },
+                "free_of_charge_indicator": {
+                  "type": "boolean",
+                  "description": "true solo si la línea es un obsequio"
+                },
+                "invoiced_quantity": {
+                  "description": "Cantidad",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "base_quantity": {
+                  "description": "Cantidad base del precio (normalmente igual a invoiced_quantity)",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "price_amount": {
+                  "description": "Precio unitario sin impuestos",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "line_extension_amount": {
+                  "description": "Total de la línea sin impuestos",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "tax_totals": {
+                  "description": "Impuestos de la línea. Omítelo si la línea no lleva impuesto",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "tax_id": {
+                        "type": "number",
+                        "description": "1 = IVA"
+                      },
+                      "percent": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "taxable_amount": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "tax_amount": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "tax_id",
+                      "percent",
+                      "taxable_amount",
+                      "tax_amount"
+                    ],
+                    "additionalProperties": {}
+                  }
+                },
+                "allowance_charges": {
+                  "description": "Descuentos o cargos de la línea",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "charge_indicator": {
+                        "type": "boolean",
+                        "description": "false = descuento, true = cargo"
+                      },
+                      "allowance_charge_reason": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "base_amount": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "charge_indicator",
+                      "allowance_charge_reason",
+                      "amount",
+                      "base_amount"
+                    ],
+                    "additionalProperties": {}
+                  }
+                }
+              },
+              "required": [
+                "description",
+                "unit_measure_id",
+                "type_item_identification_id",
+                "free_of_charge_indicator",
+                "invoiced_quantity",
+                "base_quantity",
+                "price_amount",
+                "line_extension_amount"
+              ],
+              "additionalProperties": {}
+            },
+            "description": "Líneas de la factura en formato DIAN"
+          },
+          "legal_monetary_totals": {
+            "type": "object",
+            "properties": {
+              "line_extension_amount": {
+                "description": "Suma de las líneas sin impuestos",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "tax_exclusive_amount": {
+                "description": "Base gravable: suma de las líneas que llevan impuesto",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "tax_inclusive_amount": {
+                "description": "Total con impuestos",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "allowance_total_amount": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "charge_total_amount": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "payable_amount": {
+                "description": "Total a pagar (> 0)",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              }
+            },
+            "required": [
+              "line_extension_amount",
+              "tax_exclusive_amount",
+              "tax_inclusive_amount",
+              "payable_amount"
+            ],
+            "additionalProperties": {}
+          },
+          "tax_totals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tax_id": {
+                  "type": "number",
+                  "description": "1 = IVA"
+                },
+                "percent": {
+                  "description": "Tarifa, ej. 19.00",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "taxable_amount": {
+                  "description": "Base de esa tarifa",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "tax_amount": {
+                  "description": "Impuesto de esa tarifa",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "tax_id",
+                "percent",
+                "taxable_amount",
+                "tax_amount"
+              ],
+              "additionalProperties": {}
+            },
+            "description": "Impuestos del documento, un grupo por tributo y tarifa. Lista vacía si nada lleva impuesto"
+          },
+          "payment_form": {
+            "description": "Forma de pago. Si se omite: contado, efectivo, vencimiento el día de emisión",
+            "type": "object",
+            "properties": {
+              "payment_form_id": {
+                "description": "1 = contado, 2 = crédito. Si falta se deriva de las fechas",
+                "type": "number"
+              },
+              "payment_method_id": {
+                "type": "number",
+                "description": "Medio de pago DIAN: 10 = efectivo, 47 = transferencia débito, 48 = tarjeta crédito"
+              },
+              "payment_due_date": {
+                "type": "string",
+                "description": "Vencimiento (YYYY-MM-DD). Igual a date si es de contado"
+              },
+              "duration_measure": {
+                "description": "Días de plazo; 0 de contado",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              }
+            },
+            "required": [
+              "payment_method_id",
+              "payment_due_date"
+            ],
+            "additionalProperties": {}
+          },
+          "with_holding_tax_total": {
+            "description": "Retenciones autoliquidadas que van en el XML (poco común). Las que el cliente practica al pagar van con apply_invoice_withholdings",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tax_id": {
+                  "type": "number"
+                },
+                "percent": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "taxable_amount": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "tax_amount": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "tax_id",
+                "percent",
+                "taxable_amount",
+                "tax_amount"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "date": {
+            "description": "Fecha de emisión (YYYY-MM-DD). Por defecto, hoy",
+            "type": "string"
+          },
+          "time": {
+            "description": "Hora de emisión (HH:MM:SS, 24 horas). Por defecto, la hora actual de la empresa",
+            "type": "string"
+          },
+          "type_document_id": {
+            "description": "Tipo de documento: 1 = factura de venta (por defecto). No lo cambies",
+            "type": "number"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "sendmail": {
+            "description": "Enviar la factura al correo del cliente (por defecto true)",
+            "type": "boolean"
+          },
+          "inventory": {
+            "description": "Solo con el inventario encendido: líneas que descuentan existencias",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "number",
+                  "description": "Posición de la línea en invoice_lines, desde 1"
+                },
+                "itemId": {
+                  "type": "string",
+                  "description": "_id del producto (sin variantes) o de la variante"
+                }
+              },
+              "required": [
+                "line",
+                "itemId"
+              ]
+            }
+          },
+          "incomeAccounts": {
+            "description": "Solo con la contabilidad encendida: líneas cuya base va a otra cuenta de ingresos",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "number",
+                  "description": "Posición de la línea en invoice_lines, desde 1"
+                },
+                "account": {
+                  "type": "string",
+                  "description": "Código de una cuenta de ingresos (clase 4) del catálogo de la empresa, ej. \"41550501\""
+                }
+              },
+              "required": [
+                "line",
+                "account"
+              ]
+            }
+          },
+          "quotationId": {
             "description": "_id de la cotización de la que sale la factura (opcional). Debe ser de esta organización y no estar anulada ni rechazada (si no, 400 sin emitir). Con la factura válida ante la DIAN la cotización pasa a Facturada.",
             "type": "string"
           }
@@ -2096,7 +2958,8 @@
         "required": [
           "customer",
           "invoice_lines",
-          "legal_monetary_totals"
+          "legal_monetary_totals",
+          "tax_totals"
         ],
         "additionalProperties": {}
       },
@@ -2320,6 +3183,10 @@
             "required": [
               "tracked"
             ]
+          },
+          "incomeAccount": {
+            "description": "Cuenta de ingresos (clase 4, 6 a 12 dígitos; ej. \"41550501\") a la que va la venta de este producto en la contabilidad, en vez de la cuenta de ventas de siempre. Opcional.",
+            "type": "string"
           }
         },
         "required": [
@@ -2659,7 +3526,7 @@
     },
     {
       "name": "create_quotation",
-      "description": "Crear cotización (POST /api/quotations). El número lo asigna el sistema, solo después de validar el body (un 400 no consume número). Si el contacto no existe por mobile, se crea; si existe, su nombre NO se cambia. Términos: paymentTerms y shippingTerms; si no los mandas se usan los primeros de Ajustes > Cotizaciones y, si la org no tiene, responde 400 MISSING_QUOTATION_TERMS (pregunta al usuario). expirationDate opcional (yyyy-MM-dd); sin ella, la vigencia de la org. Nace en estado ready (Lista: terminada, falta enviarla) salvo que pidas status draft (borrador a medias). Ningún otro estado se admite al crear.",
+      "description": "Crear cotización (POST /api/quotations). CÁLCULO (el servidor recalcula con esta misma regla, al centavo; no redondees al peso): por ítem, base = round2(quantity × unitPrice − discount), impuesto = round2(base × taxes / 100) y total = base + impuesto; los totales del documento son la SUMA de los ítems. Ejemplo: 350 × 287.39 al 19 % → base 100586.50, impuesto 19111.44, total 119697.94 (no 119698). taxes es el PORCENTAJE (19), nunca el valor del impuesto. Hoy lo que no cuadra se guarda y queda registrado; más adelante se rechazará con 400 QUOTATION_TOTALS_MISMATCH (trae field, esperado y recibido). El número lo asigna el sistema, solo después de validar el body (un 400 no consume número). Si el contacto no existe por mobile, se crea; si existe, su nombre NO se cambia. Términos: paymentTerms y shippingTerms; si no los mandas se usan los primeros de Ajustes > Cotizaciones y, si la org no tiene, responde 400 MISSING_QUOTATION_TERMS (pregunta al usuario). expirationDate opcional (yyyy-MM-dd); sin ella, la vigencia de la org. Nace en estado ready (Lista: terminada, falta enviarla) salvo que pidas status draft (borrador a medias). Ningún otro estado se admite al crear.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2706,11 +3573,16 @@
                   "type": "number"
                 },
                 "taxes": {
-                  "description": "Impuesto del ítem (valor)",
+                  "description": "PORCENTAJE de impuesto del ítem, ej. 19 para IVA del 19 % (0 = sin impuesto). NO es el valor del impuesto en dinero",
+                  "type": "number"
+                },
+                "discount": {
+                  "description": "Descuento de la línea en dinero (monto, no porcentaje; ≥ 0). Baja la base antes del impuesto. Se guarda en el ítem",
                   "type": "number"
                 },
                 "total": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Total del ítem con impuesto, a 2 decimales: round2(quantity × unitPrice − discount) + round2(base × taxes / 100)"
                 },
                 "description": {
                   "type": "string"
@@ -2738,13 +3610,20 @@
             "type": "object",
             "properties": {
               "subtotal": {
-                "type": "number"
+                "type": "number",
+                "description": "Suma de quantity × unitPrice de los ítems, antes de descuentos, a 2 decimales"
               },
               "iva": {
+                "description": "Suma del impuesto de los ítems (valor en dinero, a 2 decimales)",
+                "type": "number"
+              },
+              "discounts": {
+                "description": "Descuento total del documento en dinero; si falta, es la suma de los discount de los ítems",
                 "type": "number"
               },
               "total": {
-                "type": "number"
+                "type": "number",
+                "description": "subtotal − discounts + iva = suma de los total de los ítems, a 2 decimales"
               }
             },
             "required": [
@@ -2792,7 +3671,7 @@
     },
     {
       "name": "create_receipt",
-      "description": "Registrar un RECIBO DE CAJA (RC): dinero que entra a un banco o una caja por facturas de venta y/o conceptos (POST /api/treasury/receipts). Requiere invoices:write y la contabilidad activada. Para cobrar facturas una por una o en lote desde un extracto, register_invoice_payments sigue sirviendo (con libros también crea un recibo por factura); usa create_receipt cuando un solo pago cubre varias facturas del mismo cliente, o para anticipos y otros ingresos.\nrequestId es OBLIGATORIO (8 a 100 letras, números, guion o guion bajo), uno por recibo, DETERMINISTA a partir de la línea de origen (cuenta + fecha + línea del extracto + facturas), nunca aleatorio: repetir un lote no duplica. Si la llamada falla por red, tarda o responde 202 / 503, repítela con el MISMO requestId y el MISMO contenido: no duplica (200 replayed: true). Con otro contenido: 409 FDN-SOLICITUD-DISTINTA. Un replayed con data.voucher.status 'voided' (se anuló en la web) NO es un cobro registrado: solo 'applied' lo es; confírmalo con la persona y usa otro requestId si hay que registrarlo de nuevo.\nFlujo: primero dryRun: true (no gasta número; data.documents trae el saldo antes y después de cada factura), muéstraselo a la persona y aplica sin dryRun con el mismo requestId solo con su aprobación.\napplications: [{ saleId, amount }] (saleId = el _id de la factura de venta, el invoiceId de list_receivables). concepts: [{ kind, description, amount, account? }] con kind 'advance' (anticipo de cliente), 'otherIncome' (otro ingreso) o 'account' (con account: cualquier cuenta que reciba movimientos; así se cobra un saldo inicial de cartera). Al menos una aplicación o un concepto; máximo 50 y 20. party { id, name } (los dos obligatorios si lo mandas) obligatorio sin aplicaciones; con aplicaciones de varios clientes, 400 FDN-COMPROBANTE-TERCEROS. date YYYY-MM-DD no futura ni en período cerrado (409 FDN-PERIODO-CONGELADO). bankAccountId de list_bank_accounts o la cuenta por defecto (sin ella, 400 code FDN-SIN-CUENTA-DE-DINERO-POR-DEFECTO). Montos en texto decimal o número con máximo dos decimales.\nRespuestas: 201 creado; 200 en dryRun o replayed. 202 con data.pending: true NO es error ni éxito: quedó en proceso y se termina solo; repite la misma llamada más tarde o búscalo con list_treasury_vouchers, nunca por otra vía. Errores de fusion-dian: status 400 (validación) o 409 (conflicto) con code / fdnCode = FDN-…; los de una factura traen index (409 FDN-NO-COBRABLE, 400 FDN-ABONO-INVALIDO…). Un campo que no existe → 400 FIELD_NOT_ALLOWED. Un recibo mal grabado se anula con void_treasury_voucher (solo el token de un propietario, con motivo y la aprobación de la persona); con otro token, la persona lo anula desde la web.",
+      "description": "Registrar un RECIBO DE CAJA (RC): dinero que entra a un banco o una caja por facturas de venta y/o conceptos (POST /api/treasury/receipts). Requiere invoices:write y la contabilidad activada. Para cobrar facturas una por una o en lote desde un extracto, register_invoice_payments sigue sirviendo (con libros también crea un recibo por factura); usa create_receipt cuando un solo pago cubre varias facturas del mismo cliente, o para anticipos y otros ingresos.\nrequestId es OBLIGATORIO (8 a 100 letras, números, guion o guion bajo), uno por recibo, DETERMINISTA a partir de la línea de origen (cuenta + fecha + línea del extracto + facturas), nunca aleatorio: repetir un lote no duplica. Si la llamada falla por red, tarda o responde 202 / 503, repítela con el MISMO requestId y el MISMO contenido: no duplica (200 replayed: true). Con otro contenido: 409 FDN-SOLICITUD-DISTINTA. Un replayed con data.voucher.status 'voided' (se anuló en la web) NO es un cobro registrado: solo 'applied' lo es; confírmalo con la persona y usa otro requestId si hay que registrarlo de nuevo.\nFlujo: primero dryRun: true (no gasta número; data.documents trae el saldo antes y después de cada factura), muéstraselo a la persona y aplica sin dryRun con el mismo requestId solo con su aprobación.\napplications: [{ saleId, amount }] (saleId = el _id de la factura de venta, el invoiceId de list_receivables). concepts: [{ kind, description, amount, account? }] con kind 'advance' (anticipo de cliente), 'otherIncome' (otro ingreso) o 'account' (con account: cualquier cuenta que reciba movimientos; así se cobra un saldo inicial de cartera). Al menos una aplicación o un concepto; máximo 50 y 20. party { id, name } (los dos obligatorios si lo mandas) obligatorio sin aplicaciones; con aplicaciones de varios clientes, 400 FDN-COMPROBANTE-TERCEROS. date YYYY-MM-DD no futura ni en período cerrado (409 FDN-PERIODO-CONGELADO). bankAccountId de list_bank_accounts o la cuenta por defecto (sin ella, 400 code FDN-SIN-CUENTA-DE-DINERO-POR-DEFECTO). Montos en texto decimal o número con máximo dos decimales.\nAjuste al peso (rounding { amount }): cuando al banco entraron unos centavos o pesos distintos de lo que se aplica a las facturas, la diferencia va en rounding.amount CON SIGNO (lo que entró menos lo aplicado; p. ej. '-0.40' si entró $0,40 menos). El total del recibo = aplicaciones + conceptos + rounding.amount. Solo con al menos una aplicación. Es UN ajuste por comprobante y se mide POR DOCUMENTO: es el de la ÚLTIMA aplicación, no pasa del tope de la empresa para un documento (por defecto $1.000; con 0 queda apagado; NO se multiplica por el número de aplicaciones) y es menor que la plata que de verdad se movió por ese documento: si no, 400 FDN-AJUSTE-EXCEDE-TOPE. Si el cobro viene de una línea del extracto, usa create_voucher_from_bank_line, que calcula el ajuste y deja la línea cruzada.\nRespuestas: 201 creado; 200 en dryRun o replayed. 202 con data.pending: true NO es error ni éxito: quedó en proceso y se termina solo; repite la misma llamada más tarde o búscalo con list_treasury_vouchers, nunca por otra vía. Errores de fusion-dian: status 400 (validación) o 409 (conflicto) con code / fdnCode = FDN-…; los de una factura traen index (409 FDN-NO-COBRABLE, 400 FDN-ABONO-INVALIDO…). Un campo que no existe → 400 FIELD_NOT_ALLOWED. Un recibo mal grabado se anula con void_treasury_voucher (solo el token de un propietario o un contador, con motivo, dryRun primero y la aprobación de la persona); con otro token, la persona lo anula desde la web.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2898,6 +3777,30 @@
                 "amount"
               ]
             }
+          },
+          "rounding": {
+            "description": "Ajuste al peso (solo con al menos una aplicación). Sin él o null: sin ajuste",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "description": "Ajuste al peso con signo, ej. '-0.40' (lo que movió el banco menos lo aplicado)",
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "amount"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3435,6 +4338,199 @@
       "group": "invoices"
     },
     {
+      "name": "create_voucher_from_bank_line",
+      "description": "Registrar en libros una LÍNEA DEL EXTRACTO y dejarla CRUZADA en la misma operación (POST /api/treasury/reconciliations/:id/lines/:line/voucher): una salida crea un comprobante de egreso (CE) y una entrada un recibo de caja (RC), UNO por línea, con la fecha, el valor y la cuenta de dinero de la línea. Requiere invoices:write Y purchases:write y la contabilidad activada. NO mandes date, bankAccountId ni un total: salen de la línea y de la conciliación. El comprobante vale lo que dice el banco.\nSIEMPRE EN DOS PASOS, con el MISMO requestId y el MISMO contenido. Paso 1, SIMULAR: dryRun: true (no escribe ni gasta número). Lee data.plan y data.match y muéstraselos a la persona: plan.bankAmount (lo que movió el banco), plan.applied (lo que se aplica a documentos), plan.concepts, plan.rounding (ajuste al peso, con signo), plan.excess (null, o { kind: 'advance' | 'otherIncome', amount } = el sobrante y a dónde va), plan.partial[] ({ id, number, balanceAfter } = los documentos que quedan con ABONO PARCIAL y su saldo) y data.documents[] (saldo antes y después de cada uno); data.match.willMatch dice si la línea quedará cruzada. Paso 2, REGISTRAR, solo con su aprobación: la misma llamada con dryRun: false y planToken = data.plan.planToken. Sin planToken: 400 FDN-LINEA-SIN-SIMULAR. 409 FDN-LINEA-PLAN-CAMBIO: algo cambió desde la simulación (un saldo, un período); NO se escribió nada; la respuesta trae plan = el plan NUEVO con su planToken (o planOmitted: true si no cabía: vuelve a simular): muéstraselo otra vez a la persona antes de confirmar. Nunca registres un plan que la persona no vio.\nrev (obligatorio) = el rev de la conciliación de la última lectura (get_reconciliation): si cambió, 409 FDN-CONFLICTO con currentRev (vuelve a leer y repite). requestId OBLIGATORIO (8 a 100 letras, números, guion o guion bajo), DETERMINISTA a partir de la conciliación y la línea (p. ej. 'banco-' + id corto + '-l' + line), nunca aleatorio.\napplications (0 a 50): [{ purchaseId, amount }] en una SALIDA, [{ saleId, amount }] en una ENTRADA (los id salen de list_reconciliation_line_documents). amount: o TODOS null (o sin él) = el servicio reparte el valor del banco en el orden de la lista, o TODOS con valor = los pones tú; mezclados, 400. Todos los documentos del MISMO tercero: si son de varios proveedores, 400 FDN-COMPROBANTE-TERCEROS → usa create_disbursement_batch con reconciliation. concepts (0 a 20, con la forma de create_disbursement / create_receipt y montos explícitos): lo que no es un documento (comisión, 4x1000, gasto, otro ingreso). Al menos una aplicación o un concepto. party { id, name }: obligatorio SIN aplicaciones; con aplicaciones sale de los documentos.\nReparto con los montos en null: primero se restan los conceptos; a cada documento le toca min(su saldo, lo que queda). Si el banco movió MENOS que los saldos, el último documento que recibió plata queda con abono parcial. Si movió MÁS, el sobrante va según excess: 'advance' (por defecto: anticipo al proveedor en un egreso, saldo a favor del cliente en un recibo), 'otherIncome' (solo recibo: otro ingreso) o 'none' (400 FDN-LINEA-NO-CUADRA). rounding: 'auto' (por defecto) u 'off'. Con 'auto', el ajuste al peso es de UN documento: solo si la diferencia del ÚLTIMO documento que recibe plata no pasa del tope de la empresa para un documento (no se multiplica por cuántos documentos van) y es menor que la plata que le llega, ese documento queda pagado completo y la diferencia va al ajuste (plan.rounding). Si no cabe, NO hay ajuste: un faltante queda como abono parcial (plan.partial) y un sobrante va según excess. Un documento al que no le llega nada sobra en la selección: 400 FDN-LINEA-NO-CUADRA con index. Con montos explícitos no se reparte: aplicaciones + conceptos + ajuste deben dar el valor de la línea.\nRechazos antes de planear (no se escribe nada): 409 FDN-CONCILIACION-CERRADA; 409 FDN-LINEA-YA-CRUZADA (la línea ya tiene un cruce: no la registres otra vez); 409 FDN-LINEA-CON-COMPROBANTE (también en la simulación): YA HAY un comprobante vivo registrado desde esa línea (una línea admite uno solo, o los egresos de un solo lote). NO registres otro ni cambies el requestId: la respuesta trae voucher { id, number, kind, total, status, date }, vouchers[] (hasta 10) y batchKey si son de un lote. Díselo a la persona y elige con ella: CRUZAR la línea con ese comprobante (match_reconciliation_lines con sus movimientos, que salen de get_reconciliation) o ANULARLO (void_treasury_voucher; anulado, la línea queda libre sola). Si voucher es null, otra solicitud está registrando esa línea en este instante: espera un momento y vuelve a simular; 404 FDN-LINEA-NO-EXISTE; 409 FDN-PERIODO-CONGELADO o fecha futura en la línea (ese movimiento se registra con otra fecha con create_disbursement / create_receipt y se cruza a mano); 400 FDN-CUENTA-DINERO-NO-EXISTE (la cuenta de la conciliación está inactiva). Los rechazos de un documento llegan como en create_disbursement / create_receipt, con index.\nRespuestas. 200 en la simulación. 201 al registrar: data.voucher (number CE-n o RC-n, status applied, bankLine { reconciliationId, line }), data.match y data.reconciliation (con su rev NUEVO: úsalo en la siguiente llamada). ⚠️ LEE data.match: { matched: true } = la línea quedó cruzada; { matched: false, code, message } = el comprobante SÍ quedó registrado pero la línea NO se cruzó (la conciliación se cerró, otra persona cruzó la línea…): NO lo registres otra vez; díselo a la persona y cruza la línea a mano con match_reconciliation_lines (el movimiento ya está en libros), o repite la MISMA llamada. Repetir el mismo requestId con el mismo contenido NO duplica: 200 con replayed: true y, si la línea sigue sin cruce, lo intenta otra vez; con otro contenido, 409 FDN-SOLICITUD-DISTINTA. 202 con data.pending: true NO es error ni éxito: quedó en proceso; repite la misma llamada más tarde, nunca por otra vía. Anular después el comprobante (void_treasury_voucher) rompe el cruce y la línea vuelve a quedar libre.\nCupo del empleado por API: registrar cuenta UNA creación por hora (se cobra después de los permisos y se devuelve si no quedó registrado; un replayed no cobra otra vez); la simulación solo comprueba que quepa y nunca gasta (429 API_QUOTA_EXCEEDED si no cabe). OJO: cada llamada que responde 202 (pending) cuenta una creación, también si repites la misma y vuelve a responder 202: no la repitas en bucle; espera unos minutos entre intentos. Campos: esta herramienta es ESTRICTA, en la raíz, en cada aplicación, en cada concepto y en party (ammount en vez de amount haría que el servicio repartiera el valor sin que nadie lo pidiera: la llamada falla antes de enviarse); por la API directa, 400 FIELD_NOT_ALLOWED. dryRun que no es booleano: 400 LINE_VOUCHER_DRY_RUN_REQUIRED. 503 RECONCILIATION_LINE_NOT_SUPPORTED: el servicio todavía no lo admite; reintenta en unos minutos.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "id de la conciliación"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000,
+            "description": "Número de la línea del extracto"
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Identificador del intento, obligatorio y determinista (8 a 100: letras, números, - o _). El mismo en la simulación, el registro y cualquier reintento"
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "OBLIGATORIO. true = simular (primero, siempre); false = registrar (exige planToken)"
+          },
+          "planToken": {
+            "description": "Con dryRun: false: el data.plan.planToken de la simulación (o el del plan nuevo de un 409 FDN-LINEA-PLAN-CAMBIO)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "rev de la conciliación de la última lectura (get_reconciliation, o data.reconciliation.rev del registro anterior)"
+          },
+          "applications": {
+            "description": "Los documentos que paga o cobra la línea, todos del mismo tercero (0 a 50)",
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "purchaseId": {
+                  "description": "_id de la compra (línea que SALE)",
+                  "type": "string"
+                },
+                "saleId": {
+                  "description": "_id de la factura de venta (línea que ENTRA)",
+                  "type": "string"
+                },
+                "amount": {
+                  "description": "Valor para ese documento. null o sin él en TODOS: lo reparte el servicio",
+                  "type": [
+                    "string",
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "concepts": {
+            "description": "Lo que no es un documento (0 a 20)",
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "advance",
+                    "expense",
+                    "otherIncome",
+                    "account"
+                  ],
+                  "description": "Egreso: advance, expense (con conceptId) o account. Recibo: advance, otherIncome o account"
+                },
+                "conceptId": {
+                  "description": "Concepto de gasto (solo kind expense)",
+                  "type": "string"
+                },
+                "account": {
+                  "description": "Cuenta contable (solo kind account)",
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Descripción del concepto"
+                },
+                "amount": {
+                  "description": "Valor del concepto (explícito)",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "vat": {
+                  "description": "IVA descontable incluido en amount (solo kind expense)",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "description",
+                "amount"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "excess": {
+            "description": "A dónde va un sobrante: advance (por defecto), otherIncome (solo recibo) o none (rechazar)",
+            "type": "string",
+            "enum": [
+              "advance",
+              "otherIncome",
+              "none"
+            ]
+          },
+          "rounding": {
+            "description": "Ajuste al peso: auto (por defecto) u off",
+            "type": "string",
+            "enum": [
+              "auto",
+              "off"
+            ]
+          },
+          "party": {
+            "description": "Tercero { id, name }. Obligatorio si no hay applications",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "NIT o cédula"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Nombre o razón social"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "method": {
+            "description": "Forma de pago, ej. Transferencia",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "description": "Referencia. Sin ella, la de la línea del extracto",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "description": "Nota. Sin ella, «Registrado desde la conciliación bancaria (línea N del extracto).»",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "line",
+          "requestId",
+          "dryRun",
+          "rev"
+        ],
+        "additionalProperties": false
+      },
+      "group": "general"
+    },
+    {
       "name": "create_whatsapp_template",
       "description": "Crear una plantilla de WhatsApp en la cuenta de WhatsApp Business (WABA) de una línea: Meta la revisa y la aprueba o rechaza (consultar después con get_whatsapp_template; solo las APPROVED se envían con send_whatsapp_template). Requiere permiso whatsapp:send. VARIABLES: en header.text y body.text se escriben como {{1}}, {{2}}… (posicionales, consecutivas desde 1) O como {{nombre}}, {{numero_pedido}} (nombradas: minúsculas, dígitos y guion bajo; parameter_format NAMED de Meta). No se pueden mezclar ambas en una plantilla y el cuerpo no puede empezar ni terminar con una variable. Meta EXIGE un ejemplo realista por cada variable: body.examples como array en el orden de aparición (['Ana', '12345']) o como objeto por nombre ({ nombre: 'Ana' }); header.example como string ({{1}}) u objeto ({{nombre}}). CABECERA (opcional, una sola): TEXT (máx 60 caracteres, máx 1 variable), IMAGE (JPG/PNG ≤ 5 MB), VIDEO (MP4 ≤ 16 MB), DOCUMENT (PDF ≤ 100 MB) o LOCATION (sin más datos; la ubicación se manda al enviar). Para IMAGE/VIDEO/DOCUMENT pasa header.mediaUrl (https pública: el servidor la descarga y la sube a Meta como muestra) o header.handle (de upload_whatsapp_template_media). CUERPO: obligatorio, máx 1024 caracteres. PIE: opcional, máx 60 caracteres, sin variables. BOTONES (opcional, máx 10): QUICK_REPLY {text} · URL {text, url, urlExample} (máx 2; la url admite una sola variable {{1}} AL FINAL, ej. https://tienda.com/pedido/{{1}}, y entonces urlExample es obligatorio con la URL completa) · PHONE_NUMBER {text, phoneNumber en formato internacional +573001234567} (máx 1) · COPY_CODE {code de ejemplo, máx 15 caracteres} (máx 1, sin text). Texto de botón máx 25 caracteres. Las QUICK_REPLY van juntas (todas antes o todas después de los demás). CATEGORÍA: MARKETING (promociones), UTILITY (transaccional: confirmaciones, envíos) o AUTHENTICATION (códigos OTP; Meta exige botones especiales, crea esta categoría solo con la forma avanzada `components`). Con allowCategoryChange (default true) Meta puede recategorizar en vez de rechazar. NOMBRE: minúsculas, números y guion bajo (ej. confirmacion_pedido); language es el código de Meta (es, es_CO, en_US…). LÍNEA: lineId de list_whatsapp_lines; sin él, la línea por defecto. Responde el id, status (PENDING normalmente) y category que devolvió Meta.",
       "inputSchema": {
@@ -3925,7 +5021,7 @@
     },
     {
       "name": "delete_invoice_payment",
-      "description": "Eliminar un abono mal registrado de una factura de venta (DELETE /api/invoices/:id/payments/:paymentId). Requiere invoices:write. El saldo se recalcula. El paymentId sale de get_invoice_payments. No toca las retenciones (para eso remove_invoice_withholdings). Un abono que trae voucher (lo registró un recibo de caja: empresas con la contabilidad encendida, también los cobros hechos con register_invoice_payments) NO se elimina por aquí: responde 409 PAYMENT_OF_VOUCHER. El abono se retira anulando su recibo: void_treasury_voucher (solo el token de un propietario, con motivo y la aprobación de la persona) o, con otro token, la persona lo anula desde la web (Facturación → Cobros y pagos → Recibos de caja).",
+      "description": "Eliminar un abono mal registrado de una factura de venta (DELETE /api/invoices/:id/payments/:paymentId). Requiere invoices:write. El saldo se recalcula. El paymentId sale de get_invoice_payments. No toca las retenciones (para eso remove_invoice_withholdings). Un abono que trae voucher (lo registró un recibo de caja: empresas con la contabilidad encendida, también los cobros hechos con register_invoice_payments) NO se elimina por aquí: responde 409 PAYMENT_OF_VOUCHER. El abono se retira anulando su recibo: void_treasury_voucher (solo el token de un propietario o un contador, con motivo, dryRun primero y la aprobación de la persona) o, con otro token, la persona lo anula desde la web (Facturación → Cobros y pagos → Recibos de caja).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5137,6 +6233,16 @@
       "group": "settings"
     },
     {
+      "name": "get_internal_invoice_status",
+      "description": "¿Esta empresa puede crear documentos internos de venta? (GET /api/invoices/internal/status). Requiere invoices:read.\nDevuelve data.enabled (true/false) y, si es false, data.reason: NOT_FDN (la facturación de la empresa no está en el servicio nuevo) u OFF (el documento interno está apagado en el emisor: lo enciende soporte). Nunca responde 409.\nLlámala antes de create_internal_invoice si no sabes si está encendido.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "group": "invoices"
+    },
+    {
       "name": "get_invoice",
       "description": "Obtener factura por ID.",
       "inputSchema": {
@@ -5459,7 +6565,7 @@
     },
     {
       "name": "get_reconciliation",
-      "description": "Un extracto contra los libros (GET /api/treasury/reconciliations/:id). Requiere invoices:read o purchases:read. data.reconciliation trae rev (lo pide match/unmatch), lines[] del banco (con match confirmado o suggestion { confidence high|low, entries[{ entryId, lineIndex }] } y hint fee | tax4x1000 | interest), movements[] de los libros ({ entryId, lineIndex, amount con signo, matched, pending }) y summary (booksBalance, bankBalance, difference, reconciled). Lo que está en el banco y no en los libros (comisiones, 4x1000, intereses) se registra con create_disbursement o create_receipt (concepto account o expense) y luego se cruza: la siguiente lectura ya trae el movimiento.",
+      "description": "Un extracto contra los libros (GET /api/treasury/reconciliations/:id). Requiere invoices:read o purchases:read. data.reconciliation trae rev (lo pide match/unmatch), lines[] del banco (con match confirmado o suggestion { confidence high|low, entries[{ entryId, lineIndex }] } y hint fee | tax4x1000 | interest), movements[] de los libros ({ entryId, lineIndex, amount con signo, matched, pending }) y summary (booksBalance, bankBalance, difference, reconciled). Lo que está en el banco y no en los libros (un pago a un proveedor, un cobro de una factura, comisiones, 4x1000, intereses) se registra con create_voucher_from_bank_line, que crea el comprobante con la fecha y el valor de la línea y la deja cruzada (los documentos candidatos salen de list_reconciliation_line_documents; varios proveedores en una sola salida: create_disbursement_batch con reconciliation). create_disbursement y create_receipt siguen sirviendo cuando el movimiento va con otra fecha (período cerrado): después se cruza a mano.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5598,7 +6704,7 @@
     },
     {
       "name": "get_treasury_voucher",
-      "description": "Un recibo de caja o comprobante de egreso con sus aplicaciones (documento, valor, paymentId, state), conceptos y rastro (GET /api/treasury/vouchers/:id). Requiere invoices:read (RC) o purchases:read (CE). Id que no existe: 404 FDN-COMPROBANTE-TESORERIA-NO-EXISTE.",
+      "description": "Un recibo de caja o comprobante de egreso con sus aplicaciones (documento, valor, paymentId, state), conceptos y rastro (GET /api/treasury/vouchers/:id). Requiere invoices:read (RC) o purchases:read (CE). Id que no existe: 404 FDN-COMPROBANTE-TESORERIA-NO-EXISTE. Un egreso que pagó un ANTICIPO (concepto advance) trae advanceBalance { total, applied, available, uses[] }: lo que le queda para cruzar con compras (apply_advance_to_purchase). Un cruce de anticipo trae advance { voucherId, number, account } (el anticipo que consumió).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6995,7 +8101,7 @@
     },
     {
       "name": "list_expense_concepts",
-      "description": "Conceptos de gasto de la empresa (GET /api/purchases/expense-concepts). Requiere purchases:read. Devuelve data.groups (key, label, type costo|gasto) y data.concepts[{ _id, key, label, group, groupLabel, type, order, active, pucCode?, taxKind? }]. El _id es el conceptId de create_purchase / update_purchase (clasifica la compra; obligatorio en un gasto sin documento) y de los conceptos kind 'expense' de create_disbursement. pucCode = la cuenta contable del concepto (empresas con contabilidad). Por defecto solo los activos. Solo lectura: los conceptos se crean y editan desde la web.",
+      "description": "Conceptos de gasto de la empresa (GET /api/purchases/expense-concepts). Requiere purchases:read. Devuelve data.groups (key, label, type costo|gasto) y data.concepts[{ _id, key, label, group, groupLabel, type, order, active, pucCode?, taxKind?, account? }]. El _id es el conceptId de create_purchase / update_purchase (clasifica la compra; obligatorio en un gasto sin documento) y de los conceptos kind 'expense' de create_disbursement. pucCode = la cuenta contable PROPIA del concepto, si tiene una; account = la cuenta VIGENTE (la propia o la de la configuración contable), solo en empresas con la contabilidad encendida. Por defecto solo los activos. Solo lectura: los conceptos se crean y editan desde la web.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7245,7 +8351,7 @@
     },
     {
       "name": "list_library_files",
-      "description": "Listar archivos de la Biblioteca (library) de la organización: imágenes, PDFs, videos, etc. ya subidos.\nDevuelve id, name, fileType, mediaURL (URL pública del archivo), tags y fechas.\n\nIMPORTANTE: esta tool NO sube archivos. El MCP solo puede consultar y editar metadatos\nde archivos que ya existen; para subir uno nuevo hay que usar la app o la web de FusionCRM.",
+      "description": "Listar archivos de la Biblioteca (library) de la organización: imágenes, PDFs, videos, etc. ya subidos.\nDevuelve id, name, fileType, mediaURL (URL pública del archivo), tags y fechas.\n\nIMPORTANTE: esta tool NO sube archivos y el MCP no agrega archivos a la Biblioteca (solo consulta\ny edita metadatos de los que ya existen; para agregar uno hay que usar la app o la web de FusionCRM).\nPara ENVIAR por WhatsApp un archivo que no está en la Biblioteca ni tiene URL pública, súbelo con\nupload_whatsapp_media: devuelve la mediaURL para send_whatsapp_message (no crea registro aquí).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7794,6 +8900,42 @@
             "type": "number"
           }
         }
+      },
+      "group": "invoices"
+    },
+    {
+      "name": "list_reconciliation_line_documents",
+      "description": "Los DOCUMENTOS CANDIDATOS de una línea del extracto (GET /api/treasury/reconciliations/:id/lines/:line/documents): qué compras por pagar podría estar pagando una SALIDA, o qué facturas de venta con saldo podría estar cobrando una ENTRADA. Solo lectura. Requiere invoices:read o purchases:read (las compras candidatas de una salida piden purchases:read; las ventas de una entrada, invoices:read; si no, 403) y la contabilidad activada. Úsala antes de create_voucher_from_bank_line.\ndata.line { line, date, amount con signo, direction 'out' | 'in', description, reference, matched }: si matched es true la línea YA está cruzada y no se registra nada sobre ella. data.kind = 'CE' (egreso, salida) o 'RC' (recibo, entrada); data.docKind = 'purchase' | 'sale'; data.rounding.tolerance = el tope del ajuste al peso de la empresa por documento ('0.00' = apagado).\ndata.candidates[] viene ordenado del motivo más fuerte al más débil; cada uno trae id (el purchaseId o saleId que va en applications), number, date, dueDate, party { id, name }, balance (su saldo), state ('open', o 'paidWithoutPayment' = compra marcada pagada a mano sin egreso: se paga igual) y match = POR QUÉ se sugiere: 'amount' (su saldo es igual al valor de la línea), 'rounding' (difiere en centavos o pesos, dentro del tope del ajuste al peso), 'partyTotal' (la suma de TODOS los documentos abiertos de ese tercero da el valor de la línea: vienen todos, con el mismo group), 'party' (el extracto nombra a ese tercero) o 'search' (coincide con q). Un candidato es una SUGERENCIA: muéstraselos a la persona con su motivo y deja que elija; nunca registres sin su aprobación.\nq (2 a 80 caracteres): busca por NIT, nombre o número de documento cuando el que la persona dice no sale sugerido. limit 1 a 50 (por defecto 20). truncated: true = se llegó al tope de lectura y puede haber más: afina con q. 404 FDN-CONCILIACION-NO-EXISTE / FDN-LINEA-NO-EXISTE (line es el número de la línea, de 1 a 2000; el saldo inicial no es una línea de dinero). 503 RECONCILIATION_LINE_NOT_SUPPORTED: el servicio de contabilidad todavía no lo admite; reintenta en unos minutos.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "id de la conciliación (list_reconciliations)"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000,
+            "description": "Número de la línea del extracto (lines[].line de get_reconciliation)"
+          },
+          "q": {
+            "description": "Buscar por NIT, nombre o número de documento (2 a 80 caracteres)",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Máximo de candidatos (1 a 50; por defecto 20)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "id",
+          "line"
+        ],
+        "additionalProperties": false
       },
       "group": "invoices"
     },
@@ -8577,7 +9719,7 @@
     },
     {
       "name": "register_invoice_payments",
-      "description": "Registrar abonos (pagos recibidos) a facturas de venta, en LOTE (POST /api/invoices/payments). Requiere invoices:write. Es lo mismo que 'Registrar pago' de la columna Cobro de /invoices: no emite nada ante la DIAN ni cambia el estado DIAN.\nFlujo recomendado: primero con dryRun: true y mostrarle a la persona la tabla (result por ítem y summary); aplicar sin dryRun solo con su aprobación.\nCada ítem identifica la factura con id (preferido) o prefix+number. amount = lo recibido (número, sin separadores de miles). Un abono NO puede pasar del saldo: si el cliente pagó unos pesos de más (redondeo), manda full: true + amount y se registra el saldo exacto (lo recibido queda en la nota). full se rechaza si amount se aleja del saldo más de $1.000 o 1 %: un pago parcial va sin full.\nSi el pago llegó corto por retenciones, manda withholdings en el mismo ítem (mismos conceptos y reglas que apply_invoice_withholdings: amount o pct; reteIva es sobre el IVA). Se aplican ANTES del abono y REEMPLAZAN las que tuviera la factura; así el neto baja y el abono la deja en cero. Ojo con facturas pagadas en cuotas: si cada cuota trae retención, manda en la última el set COMPLETO (las de todas las cuotas), o la segunda borra la primera.\npaidAt = fecha del pago (YYYY-MM-DD, se guarda en hora de Bogotá; no se aceptan fechas futuras ni inexistentes). reference = referencia o descripción del banco (queda en el abono). Antiduplicados por factura: mismo monto + mismo día => result 'skipped' aunque la referencia sea otra (el mismo pago registrado antes desde la web). Repetir la conciliación es seguro.\nCada ítem es independiente (no es atómico): uno con error (result 'error' + code: INVOICE_NOT_FOUND, NOT_COLLECTIBLE, ALREADY_PAID, PAYMENT_INVALID, CONFLICT, INTERNAL_ERROR…) no frena a los demás. En dryRun, varios ítems sobre la misma factura se simulan en orden (el segundo ve el saldo que dejó el primero). Máximo 100 ítems por llamada.\nCON LA CONTABILIDAD ENCENDIDA (empresas con libros; las demás no notan nada): cada cobro crea un RECIBO DE CAJA, uno por factura, y el ítem responde además voucher { id, kind: 'RC', number }. El dinero entra al banco o la caja por defecto de la empresa (caja si method es efectivo, banco en lo demás); para elegir otra cuenta manda bankAccountId (los ids salen de list_bank_accounts). Sin cuenta por defecto y sin bankAccountId el ítem responde code MONEY_DEFAULT_ACCOUNT_REQUIRED: pídele a la persona que la configure en Ajustes → Contabilidad → Bancos y caja, o que diga a cuál entra. Las retenciones del ítem se aplican antes y el recibo va por el neto. Un cobro con fecha anterior o igual a los saldos iniciales se rechaza en su ítem (code DATE_IN_OPENING_BALANCES, también en dryRun): usa una fecha posterior.\nCon la contabilidad encendida repetir la misma llamada no duplica el recibo: cada cobro lleva un requestId estable (el que mandes o uno derivado del token, la factura, el valor, la fecha, la referencia, la forma de pago, la nota y la cuenta de dinero). Un ítem con replayed: true YA estaba registrado con ese recibo: no se creó otro, y su receivable es el saldo guardado de la factura (el cobro no se aplicó otra vez). El resumen los distingue: registered cuenta todo lo que quedó registrado y replayed cuántos de esos ya lo estaban (replayedAmount es su parte de amount); lo que esta llamada registró de nuevo es registered − replayed. Si de verdad hubo dos pagos iguales en todo eso, mándale a cada uno su propio requestId además de skipDuplicates: false (dentro de un mismo lote, dos ítems idénticos con skipDuplicates: false sí crean dos recibos). code RECEIPT_VOIDED: ese requestId es de un recibo que se anuló; manda uno nuevo. Un ítem con result 'pending' (pending: true + requestId) NO es un error ni un éxito: el recibo quedó en proceso y se termina solo en unos minutos; no lo registres por otra vía, repite la misma llamada más tarde. code BATCH_TIMEOUT o PREVIOUS_ITEM_FAILED: ese ítem no se intentó, repite el lote. El resumen trae además pending.",
+      "description": "Registrar abonos (pagos recibidos) a facturas de venta, en LOTE (POST /api/invoices/payments). Requiere invoices:write. Es lo mismo que 'Registrar pago' de la columna Cobro de /invoices: no emite nada ante la DIAN ni cambia el estado DIAN.\nFlujo recomendado: primero con dryRun: true y mostrarle a la persona la tabla (result por ítem y summary); aplicar sin dryRun solo con su aprobación.\nCada ítem identifica la factura con id (preferido) o prefix+number. amount = lo recibido (número, sin separadores de miles). Un abono NO puede pasar del saldo: si el cliente pagó unos pesos de más (redondeo), manda full: true + amount y se registra el saldo exacto (lo recibido queda en la nota). full se rechaza si amount se aleja del saldo más de $1.000 o 1 %: un pago parcial va sin full. Ajuste al peso: si amount difiere del saldo en MENOS de $1 (el cliente transfirió pesos enteros y la factura tiene centavos), con o sin full, el abono se aplica por el saldo exacto, la factura queda pagada y el abono trae rounding { amount, received } (la diferencia con signo y lo recibido).\nSi el pago llegó corto por retenciones, manda withholdings en el mismo ítem (mismos conceptos y reglas que apply_invoice_withholdings: amount o pct; reteIva es sobre el IVA). Se aplican ANTES del abono y REEMPLAZAN las que tuviera la factura; así el neto baja y el abono la deja en cero. Ojo con facturas pagadas en cuotas: si cada cuota trae retención, manda en la última el set COMPLETO (las de todas las cuotas), o la segunda borra la primera.\npaidAt = fecha del pago (YYYY-MM-DD, se guarda en hora de Bogotá; no se aceptan fechas futuras ni inexistentes). reference = referencia o descripción del banco (queda en el abono). Antiduplicados por factura: mismo monto + mismo día => result 'skipped' aunque la referencia sea otra (el mismo pago registrado antes desde la web). Repetir la conciliación es seguro.\nCada ítem es independiente (no es atómico): uno con error (result 'error' + code: INVOICE_NOT_FOUND, NOT_COLLECTIBLE, ALREADY_PAID, PAYMENT_INVALID, CONFLICT, INTERNAL_ERROR…) no frena a los demás. En dryRun, varios ítems sobre la misma factura se simulan en orden (el segundo ve el saldo que dejó el primero). Máximo 100 ítems por llamada.\nCON LA CONTABILIDAD ENCENDIDA (empresas con libros; las demás no notan nada): cada cobro crea un RECIBO DE CAJA, uno por factura, y el ítem responde además voucher { id, kind: 'RC', number }. El dinero entra al banco o la caja por defecto de la empresa (caja si method es efectivo, banco en lo demás); para elegir otra cuenta manda bankAccountId (los ids salen de list_bank_accounts). Sin cuenta por defecto y sin bankAccountId el ítem responde code MONEY_DEFAULT_ACCOUNT_REQUIRED: pídele a la persona que la configure en Ajustes → Contabilidad → Bancos y caja, o que diga a cuál entra. Las retenciones del ítem se aplican antes y el recibo va por el neto. Un cobro con fecha anterior o igual a los saldos iniciales se rechaza en su ítem (code DATE_IN_OPENING_BALANCES, también en dryRun): usa una fecha posterior.\nCon la contabilidad encendida repetir la misma llamada no duplica el recibo: cada cobro lleva un requestId estable (el que mandes o uno derivado del token, la factura, el valor, la fecha, la referencia, la forma de pago, la nota y la cuenta de dinero). Un ítem con replayed: true YA estaba registrado con ese recibo: no se creó otro, y su receivable es el saldo guardado de la factura (el cobro no se aplicó otra vez). El resumen los distingue: registered cuenta todo lo que quedó registrado y replayed cuántos de esos ya lo estaban (replayedAmount es su parte de amount); lo que esta llamada registró de nuevo es registered − replayed. Si de verdad hubo dos pagos iguales en todo eso, mándale a cada uno su propio requestId además de skipDuplicates: false (dentro de un mismo lote, dos ítems idénticos con skipDuplicates: false sí crean dos recibos). code RECEIPT_VOIDED: ese requestId es de un recibo que se anuló; manda uno nuevo. Un ítem con result 'pending' (pending: true + requestId) NO es un error ni un éxito: el recibo quedó en proceso y se termina solo en unos minutos; no lo registres por otra vía, repite la misma llamada más tarde. code BATCH_TIMEOUT o PREVIOUS_ITEM_FAILED: ese ítem no se intentó, repite el lote. El resumen trae además pending.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -8860,7 +10002,7 @@
     },
     {
       "name": "search_conversations",
-      "description": "Buscar conversaciones por título, nombre/apellido del contacto, teléfono, BSUID ('CO.298…') o @username de WhatsApp (query q, substring sin distinguir mayúsculas). NO busca dentro del contenido de los mensajes — para localizar una conversación por lo que se dijo en ella, usar list_conversations y revisar mensajes, o buscar por el contacto. Usa detail:'compact' para ubicar la conversación con pocos tokens (sin mensajes salvo que pidas messagesLimit) y luego get_conversation con detail:'compact'.",
+      "description": "Buscar conversaciones por título, nombre/apellido del contacto, teléfono, BSUID ('CO.298…'), @username de WhatsApp o nombre de un archivo enviado o recibido en el chat (query q, substring sin distinguir mayúsculas; el archivo, desde 3 caracteres). NO busca dentro del texto de los mensajes — para localizar una conversación por lo que se dijo en ella, usar list_conversations y revisar mensajes, o buscar por el contacto. Usa detail:'compact' para ubicar la conversación con pocos tokens (sin mensajes salvo que pidas messagesLimit) y luego get_conversation con detail:'compact'.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -9108,7 +10250,7 @@
     },
     {
       "name": "send_whatsapp_message",
-      "description": "Enviar un mensaje de WhatsApp de sesión (texto o media) a un número. Solo llega si el cliente escribió en las últimas 24 h (ventana de Meta); fuera de la ventana usa send_whatsapp_template. organizationId se rellena automáticamente.",
+      "description": "Enviar un mensaje de WhatsApp de sesión (texto o media) a un número. Solo llega si el cliente escribió en las últimas 24 h (ventana de Meta); fuera de la ventana usa send_whatsapp_template. Para image/document/audio/video el archivo va por mediaUrl: una URL pública directa, la mediaURL de un archivo de la Biblioteca (list_library_files) o, si el archivo no tiene URL (está en disco), la que devuelve upload_whatsapp_media. organizationId se rellena automáticamente.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -9137,7 +10279,7 @@
             "type": "string"
           },
           "mediaUrl": {
-            "description": "URL pública del archivo cuando type es image/document/audio/video",
+            "description": "URL pública del archivo cuando type es image/document/audio/video. Sin URL pública: súbelo antes con upload_whatsapp_media y usa su data.mediaURL",
             "type": "string"
           },
           "caption": {
@@ -11969,6 +13111,13 @@
             "required": [
               "tracked"
             ]
+          },
+          "incomeAccount": {
+            "description": "Cuenta de ingresos (clase 4, 6 a 12 dígitos) propia del producto; \"\" o null la quita (vuelve a la cuenta de ventas de siempre).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12271,7 +13420,7 @@
     },
     {
       "name": "update_quotation",
-      "description": "Actualizar cotización por ID (PUT /quotations/:id). El número de cotización no se puede cambiar. status NO es libre: sigue la matriz de estados (draft↔ready; draft/ready→sent; sent→accepted|rejected|canceled; accepted→sent|canceled; rejected→sent|canceled; expired→sent|canceled). Una transición inválida responde 409 INVALID_TRANSITION con `allowed`. Facturada (invoiced) y Vencida (expired) las escribe solo el sistema (un cron diario vence las Enviadas al terminar el día de expirationDate en la zona de la org). Ponerle a una Vencida una expirationDate futura la devuelve sola a Enviada. Una cotización invoiced o canceled no se puede editar (409 QUOTATION_LOCKED).",
+      "description": "Actualizar cotización por ID (PUT /quotations/:id). Si cambias ítems o totales: CÁLCULO (el servidor recalcula con esta misma regla, al centavo; no redondees al peso): por ítem, base = round2(quantity × unitPrice − discount), impuesto = round2(base × taxes / 100) y total = base + impuesto; los totales del documento son la SUMA de los ítems. Ejemplo: 350 × 287.39 al 19 % → base 100586.50, impuesto 19111.44, total 119697.94 (no 119698). taxes es el PORCENTAJE (19), nunca el valor del impuesto. Hoy lo que no cuadra se guarda y queda registrado; más adelante se rechazará con 400 QUOTATION_TOTALS_MISMATCH (trae field, esperado y recibido). El número de cotización no se puede cambiar. status NO es libre: sigue la matriz de estados (draft↔ready; draft/ready→sent; sent→accepted|rejected|canceled; accepted→sent|canceled; rejected→sent|canceled; expired→sent|canceled). Una transición inválida responde 409 INVALID_TRANSITION con `allowed`. Facturada (invoiced) y Vencida (expired) las escribe solo el sistema (un cron diario vence las Enviadas al terminar el día de expirationDate en la zona de la org). Ponerle a una Vencida una expirationDate futura la devuelve sola a Enviada. Una cotización invoiced o canceled no se puede editar (409 QUOTATION_LOCKED).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -12338,7 +13487,7 @@
             "type": "string"
           },
           "items": {
-            "description": "Reemplaza TODOS los ítems (name, quantity, unitPrice, taxes, total…; opcionales productId y variantId, los _id del producto y de la variante del catálogo)",
+            "description": "Reemplaza TODOS los ítems (name, quantity, unitPrice, taxes = PORCENTAJE de impuesto, ej. 19; total del ítem a 2 decimales…; opcionales discount —descuento de la línea en dinero, baja la base antes del impuesto—, productId y variantId, los _id del producto y de la variante del catálogo)",
             "type": "array",
             "items": {
               "type": "object",
@@ -12347,15 +13496,19 @@
             }
           },
           "subtotal": {
+            "description": "Suma de quantity × unitPrice de los ítems, antes de descuentos, a 2 decimales",
             "type": "number"
           },
           "taxes": {
+            "description": "Aquí SÍ es dinero: la suma del impuesto de los ítems, a 2 decimales (en cada ítem, taxes es el porcentaje)",
             "type": "number"
           },
           "discounts": {
+            "description": "Suma de los discount de los ítems, en dinero",
             "type": "number"
           },
           "total": {
+            "description": "subtotal − discounts + taxes, a 2 decimales",
             "type": "number"
           }
         },
@@ -12653,8 +13806,40 @@
       "group": "knowledge-base"
     },
     {
+      "name": "upload_whatsapp_media",
+      "description": "Subir un archivo (imagen, documento, audio o video) para enviarlo por WhatsApp cuando NO tiene una URL pública (ej. una imagen en disco). Devuelve data.mediaURL y data.type: pásalos a send_whatsapp_message como mediaUrl y type. Esta tool NO envía nada: solo guarda el archivo en el almacenamiento de la organización (no aparece en la Biblioteca). El archivo va en base64 (fileBase64) con su filename y mimeType. MÁXIMO 3 MB de archivo por esta vía (≈ 4 MB de base64); más grande → 413 MEDIA_TOO_LARGE: usa una URL pública directamente en send_whatsapp_message o súbelo desde la app. Si el archivo ya tiene URL pública, no uses esta tool. TIPOS: imagen JPG/PNG/WEBP (≤ 5 MB; el WEBP se guarda como JPG), audio MP3/OGG/M4A/AAC, video MP4, documento PDF/Word/Excel/PowerPoint. No se aceptan GIF, SVG, HTML, TXT, CSV ni ZIP. El contenido real debe coincidir con mimeType (se verifica por su firma) → si no, 415 UNSUPPORTED_MEDIA. La URL devuelta es pública para quien la tenga (así la descarga WhatsApp): no subas archivos que no se vayan a enviar. Requiere permiso whatsapp:send.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "fileBase64": {
+            "type": "string",
+            "description": "Contenido del archivo en base64 estándar (se acepta el prefijo data:<mime>;base64,). Máximo 3 MB de archivo."
+          },
+          "filename": {
+            "type": "string",
+            "description": "Nombre del archivo con su extensión, ej. mockup-manilla.png. La extensión debe corresponder al mimeType."
+          },
+          "mimeType": {
+            "type": "string",
+            "description": "Tipo real del archivo: image/jpeg, image/png, image/webp, audio/mpeg, audio/ogg, audio/mp4, audio/aac, video/mp4, application/pdf o el de Word/Excel/PowerPoint."
+          },
+          "voiceNote": {
+            "description": "Solo audio: true lo convierte a OGG/Opus (formato de nota de voz de WhatsApp). Default false.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fileBase64",
+          "filename",
+          "mimeType"
+        ]
+      },
+      "group": "whatsapp"
+    },
+    {
       "name": "upload_whatsapp_template_media",
-      "description": "Subir a Meta el archivo de MUESTRA para la cabecera multimedia de una plantilla (IMAGE JPG/PNG ≤ 5 MB, VIDEO MP4 ≤ 16 MB, DOCUMENT PDF ≤ 100 MB) desde una URL https pública. Devuelve `handle` (va en header.handle de create_whatsapp_template; también sirve la opción header.mediaUrl, que hace esto mismo en un paso), `url` (copia en S3 que se usa al enviar) y `format`. Requiere permiso whatsapp:send.",
+      "description": "Subir a Meta el archivo de MUESTRA para la cabecera multimedia de una plantilla (IMAGE JPG/PNG ≤ 5 MB, VIDEO MP4 ≤ 16 MB, DOCUMENT PDF ≤ 100 MB) desde una URL https pública. Devuelve `handle` (va en header.handle de create_whatsapp_template; también sirve la opción header.mediaUrl, que hace esto mismo en un paso), `url` (copia en S3 que se usa al enviar) y `format`. Solo para plantillas: para enviar un archivo en un chat usa upload_whatsapp_media. Requiere permiso whatsapp:send.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -12750,8 +13935,30 @@
       "group": "automations"
     },
     {
+      "name": "void_internal_invoice",
+      "description": "Anular un documento interno de venta (POST /api/invoices/internal/:id/void). Solo aplica a documentos internos (NO a facturas electrónicas: esas se anulan con una nota crédito). No toca la DIAN. Requiere invoices:write.\nEs reversible solo creando otro documento. Responde el documento con estado cancelled; si ya estaba anulado, already: true. Pide la confirmación de la persona antes de anularlo.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id del documento interno (el que devolvió create_internal_invoice)"
+          },
+          "reason": {
+            "description": "Motivo de la anulación",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "group": "invoices"
+    },
+    {
       "name": "void_treasury_voucher",
-      "description": "Anular un recibo de caja (RC) o un comprobante de egreso (CE) (POST /api/treasury/vouchers/:id/void). Requiere purchases:write para un egreso o invoices:write para un recibo, Y que el token sea de una persona PROPIETARIA de la empresa: cualquier otro token responde 403 API_ROLE_NOT_ALLOWED (entonces la persona lo anula desde la web: Facturación → Cobros y pagos).\nEs una corrección contable, no un paso de rutina: SIEMPRE con la aprobación expresa de la persona para ESE comprobante, mostrándole antes su número, fecha, tercero y valor (get_treasury_voucher). reason es obligatorio (3 a 300 caracteres) y queda escrito en el comprobante anulado.\nQué hace: quita cada abono de su compra o factura (el saldo vuelve), deja el comprobante en status voided y conserva su número (no se reutiliza). Una compra que queda sin pagos pasa a 'pending' (por pagar), también si antes del egreso estaba marcada «pagada» a mano: no vuelve a ese estado. No se deshace: para corregir, se anula y se crea otro con un requestId NUEVO.\nPara qué sirve al conciliar: un egreso aplicado a la compra equivocada, o una compra que respondió 409 FDN-COMPRA-CON-PAGOS al registrar sus retenciones (se anula el egreso, se aplican las retenciones con apply_purchase_withholdings y se crea el egreso otra vez por el netPayable).\nRespuestas: 200 con data.voucher (status voided, voided.reason) y data.already: true si ya estaba anulado. 409 FDN-COMPROBANTE-EN-CURSO: todavía se está aplicando; espera y repite. 404 si el id no es de la empresa. Después verifica el saldo con get_purchase_payments o get_invoice_payments.\nNo anula transferencias entre cuentas ni toca conciliaciones cerradas: eso sigue siendo de la web.",
+      "description": "Anular un recibo de caja (RC) o un comprobante de egreso (CE) (POST /api/treasury/vouchers/:id/void). Requiere purchases:write para un egreso o invoices:write para un recibo, Y que el token sea de una persona PROPIETARIA o CONTADORA de la empresa: cualquier otro token responde 403 API_ROLE_NOT_ALLOWED (entonces la persona lo anula desde la web: Facturación → Cobros y pagos).\nEs una corrección contable, no un paso de rutina: SIEMPRE con la aprobación expresa de la persona para ESE comprobante. Flujo: PRIMERO dryRun: true (no anula nada ni gasta cupo): responde data.voucher (número, fecha, tercero, valor), data.willRevert (los abonos que se retirarían de cada compra o factura) y data.bankMatches (las líneas del extracto bancario con las que está cruzado). Muéstraselo a la persona y solo con su aprobación repite con dryRun: false (o sin dryRun). reason es obligatorio (3 a 300 caracteres) y queda escrito en el comprobante anulado.\nQué hace: quita cada abono de su compra o factura (el saldo vuelve), deja el comprobante en status voided y conserva su número (no se reutiliza). Una compra que queda sin pagos pasa a 'pending' (por pagar), también si antes del egreso estaba marcada «pagada» a mano: no vuelve a ese estado. No se deshace y NO existe editar un comprobante aplicado: para corregir, se anula y se crea otro con un requestId NUEVO.\nCRUCES CON EL EXTRACTO: si el comprobante estaba cruzado con una línea de un extracto (conciliación bancaria), anularlo DESHACE ese cruce (la línea vuelve a quedar pendiente). La respuesta lo dice SIEMPRE: data.bankMatches [{ reconciliationId, line, date, amount, description, closed }], data.bankMatchesNotice (el aviso para la persona) y data.redo [{ reconciliationId, line }]. Para REHACER sin perder la línea: registra el comprobante correcto con create_voucher_from_bank_line sobre esa misma reconciliationId y line (lo crea y deja la línea cruzada), o créalo con create_disbursement / create_receipt y cruza la línea con match_reconciliation_lines. Si el extracto está cerrado (closed: true), hay que reabrirlo en la web antes de volver a cruzar. data.bankMatchesComplete: false = no se pudo revisar todo: díselo a la persona y que revise la conciliación.\nPara qué sirve al conciliar: un egreso aplicado a la compra equivocada, o una compra que respondió 409 FDN-COMPRA-CON-PAGOS al registrar sus retenciones (se anula el egreso, se aplican las retenciones con apply_purchase_withholdings y se crea el egreso otra vez por el netPayable).\nRespuestas: 200 con data.voucher (status voided, voided.reason) y data.already: true si ya estaba anulado; 200 con data.dryRun: true en la simulación. 409 FDN-COMPROBANTE-EN-CURSO: todavía se está aplicando; espera y repite. 404 si el id no es de la empresa. Después verifica el saldo con get_purchase_payments o get_invoice_payments.\nNo anula transferencias entre cuentas ni toca conciliaciones cerradas: eso sigue siendo de la web.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -12765,6 +13972,10 @@
             "minLength": 3,
             "maxLength": 300,
             "description": "Motivo de la anulación; queda en el comprobante"
+          },
+          "dryRun": {
+            "description": "true = solo mostrar qué pasaría (abonos y cruces con el extracto), sin anular. Recomendado primero",
+            "type": "boolean"
           }
         },
         "required": [
