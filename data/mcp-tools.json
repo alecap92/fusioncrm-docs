@@ -45,7 +45,7 @@
     "src/mcp/tools/whatsapp-media.ts",
     "src/mcp/tools/whatsapp-templates.ts"
   ],
-  "toolCount": 276,
+  "toolCount": 279,
   "tools": [
     {
       "name": "add_contacts_to_list",
@@ -102,8 +102,70 @@
       "group": "conversations"
     },
     {
+      "name": "apply_advance_to_invoice",
+      "description": "CRUZAR UN ANTICIPO DE CLIENTE con facturas de venta: aplicar el anticipo que un cliente ya pagó (un recibo de caja con concepto advance, cuenta 280505) a una o varias de SUS facturas de venta, SIN que entre dinero al banco otra vez y SIN anular nada (POST /api/treasury/vouchers/:id/apply-advance). Úsalo cuando el cliente pagó por adelantado (create_receipt con concepts [{ kind: 'advance' }]) y después se emitió su factura: NO registres otro recibo ni anules el anticipo. Para el anticipo a un proveedor con sus compras es apply_advance_to_purchase.\nPermisos: invoices:write Y que el token sea de una persona PROPIETARIA o CONTADORA de la empresa (cualquier otro: 403 API_ROLE_NOT_ALLOWED; la persona lo hace desde la web). Contabilidad activada.\nid = el id del RECIBO DE CAJA que recibió el anticipo (list_treasury_vouchers con kind RC y party = NIT del cliente; get_treasury_voucher de ese recibo trae advanceBalance { total, applied, available, uses[] }: lo que le queda). saleId = el _id de la factura de venta (el invoiceId de list_receivables).\nQué crea: un RECIBO DE CAJA NUEVO (RC-n, con su propio número) con method 'Cruce de anticipo', reference = el número del recibo del anticipo y advance { voucherId, number, account }. Cada factura queda con su abono y su saldo como con cualquier recibo. Su asiento: débito 280505 anticipos de clientes / crédito 130505 clientes, los dos con el cliente. No toca el banco ni la conciliación bancaria.\nFecha: usa la fecha de la factura (o una posterior); no puede ser anterior al anticipo (400 FDN-ANTICIPO-FECHA), ni futura, ni en período cerrado (409 FDN-PERIODO-CONGELADO).\nTopes: el total no pasa de lo que le queda al anticipo (400 FDN-ANTICIPO-EXCEDE-SALDO, con available, total y applied); cada aplicación no pasa del saldo de su factura (400 FDN-ABONO-INVALIDO, con index); las facturas son del MISMO cliente del anticipo (400 FDN-COMPROBANTE-TERCEROS, con index). 409 FDN-ANTICIPO-NO-APLICABLE: ese id no es un anticipo en firme (un recibo sin anticipo, un cruce, uno anulado). 409 FDN-COMPROBANTE-EN-CURSO: el anticipo se está usando en este momento; espera y repite con el mismo requestId.\nrequestId OBLIGATORIO (8 a 100 letras, números, - o _), DETERMINISTA (p. ej. 'cruce-' + número del anticipo + _id de la factura), nunca aleatorio. Repetirlo con el mismo contenido no duplica (200 replayed: true); con otro, 409 FDN-SOLICITUD-DISTINTA. 202 con data.pending: true = quedó en proceso: repite la misma llamada más tarde, nunca por otra vía.\nFlujo: primero dryRun: true (no escribe ni gasta número; data.documents trae el saldo antes y después de cada factura y data.advance el saldo del anticipo), muéstraselo a la persona y solo con su aprobación repite SIN dryRun con el mismo requestId. Respuesta 201: data.voucher (el cruce) y data.advance (saldo del anticipo después).\nDeshacer: se anula EL CRUCE con void_treasury_voucher (no el anticipo): los abonos salen de las facturas y el anticipo recupera su saldo. El recibo del anticipo no se puede anular mientras tenga cruces vivos (409 FDN-ANTICIPO-APLICADO con crossings).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "id del recibo de caja que recibió el anticipo del cliente"
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Identificador del intento, obligatorio (8 a 100: letras, números, - o _). Reintentar = el MISMO"
+          },
+          "dryRun": {
+            "description": "true = simular sin guardar (recomendado primero)",
+            "type": "boolean"
+          },
+          "date": {
+            "description": "Fecha del cruce YYYY-MM-DD (normalmente la de la factura); sin ella, hoy. No antes de la fecha del anticipo",
+            "type": "string"
+          },
+          "note": {
+            "description": "Nota que queda en el cruce y en el abono de cada factura",
+            "type": "string"
+          },
+          "applications": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "saleId": {
+                  "type": "string",
+                  "description": "_id de la factura de venta del mismo cliente (invoiceId de list_receivables)"
+                },
+                "amount": {
+                  "description": "Valor del anticipo que se aplica a esa factura",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "saleId",
+                "amount"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Facturas a las que se aplica el anticipo (máx. 50, sin repetir)"
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "applications"
+        ]
+      },
+      "group": "invoices"
+    },
+    {
       "name": "apply_advance_to_purchase",
-      "description": "CRUZAR UN ANTICIPO con compras: aplicar el anticipo que ya se le pagó a un proveedor (un comprobante de egreso con concepto advance, cuenta 133005) a una o varias de SUS compras, SIN que salga dinero del banco y SIN anular nada (POST /api/treasury/vouchers/:id/apply-advance). Úsalo cuando se le pagó por adelantado a un proveedor (create_disbursement con concepts [{ kind: 'advance' }]) y después llegó su factura (create_purchase): NO anules el egreso del anticipo para rehacerlo.\nPermisos: purchases:write Y que el token sea de una persona PROPIETARIA o CONTADORA de la empresa (cualquier otro: 403 API_ROLE_NOT_ALLOWED; la persona lo hace desde la web). Contabilidad activada.\nid = el id del egreso que pagó el anticipo (list_treasury_vouchers con party = NIT del proveedor; get_treasury_voucher de ese egreso trae advanceBalance { total, applied, available, uses[] }: lo que le queda).\nQué crea: un comprobante de egreso NUEVO (CE-n, con su propio número) con method 'Cruce de anticipo', reference = el número del anticipo y advance { voucherId, number, account }. Cada compra queda con su abono (saldo y estado como con cualquier egreso: completed si quedó en cero, pending si fue parcial). Su asiento: débito 220501 proveedores / crédito 133005 anticipos, los dos con el proveedor. No toca el banco ni la conciliación bancaria del egreso del anticipo.\nTopes: el total no pasa de lo que le queda al anticipo (400 FDN-ANTICIPO-EXCEDE-SALDO, con available, total y applied); cada aplicación no pasa del saldo de su compra (400 FDN-PAGO-EXCEDE-SALDO, con index); las compras son del MISMO proveedor del anticipo (400 FDN-COMPROBANTE-TERCEROS, con index); la fecha no es anterior al anticipo (400 FDN-ANTICIPO-FECHA) ni futura ni en período cerrado. 409 FDN-ANTICIPO-NO-APLICABLE: ese id no es un anticipo en firme (un recibo, un egreso sin anticipo, un cruce, uno anulado). 409 FDN-COMPROBANTE-EN-CURSO: el anticipo se está usando en este momento; espera y repite con el mismo requestId.\nrequestId OBLIGATORIO (8 a 100 letras, números, - o _), DETERMINISTA (p. ej. 'cruce-' + número del anticipo + _id de la compra), nunca aleatorio. Repetirlo con el mismo contenido no duplica (200 replayed: true); con otro, 409 FDN-SOLICITUD-DISTINTA. 202 con data.pending: true = quedó en proceso: repite la misma llamada más tarde, nunca por otra vía.\nFlujo: primero dryRun: true (no escribe ni gasta número; data.documents trae el saldo antes y después de cada compra y data.advance el saldo del anticipo), muéstraselo a la persona y solo con su aprobación repite SIN dryRun con el mismo requestId. Respuesta 201: data.voucher (el cruce) y data.advance (saldo del anticipo después).\nDeshacer: se anula EL CRUCE con void_treasury_voucher (no el anticipo): los abonos salen de las compras y el anticipo recupera su saldo. El egreso del anticipo no se puede anular mientras tenga cruces vivos (409 FDN-ANTICIPO-APLICADO con crossings).",
+      "description": "CRUZAR UN ANTICIPO A PROVEEDOR con compras (para el anticipo de un CLIENTE con sus facturas de venta usa apply_advance_to_invoice): aplicar el anticipo que ya se le pagó a un proveedor (un comprobante de egreso con concepto advance, cuenta 133005) a una o varias de SUS compras, SIN que salga dinero del banco y SIN anular nada (POST /api/treasury/vouchers/:id/apply-advance). Úsalo cuando se le pagó por adelantado a un proveedor (create_disbursement con concepts [{ kind: 'advance' }]) y después llegó su factura (create_purchase): NO anules el egreso del anticipo para rehacerlo.\nPermisos: purchases:write Y que el token sea de una persona PROPIETARIA o CONTADORA de la empresa (cualquier otro: 403 API_ROLE_NOT_ALLOWED; la persona lo hace desde la web). Contabilidad activada.\nid = el id del egreso que pagó el anticipo (list_treasury_vouchers con party = NIT del proveedor; get_treasury_voucher de ese egreso trae advanceBalance { total, applied, available, uses[] }: lo que le queda).\nQué crea: un comprobante de egreso NUEVO (CE-n, con su propio número) con method 'Cruce de anticipo', reference = el número del anticipo y advance { voucherId, number, account }. Cada compra queda con su abono (saldo y estado como con cualquier egreso: completed si quedó en cero, pending si fue parcial). Su asiento: débito 220501 proveedores / crédito 133005 anticipos, los dos con el proveedor. No toca el banco ni la conciliación bancaria del egreso del anticipo.\nTopes: el total no pasa de lo que le queda al anticipo (400 FDN-ANTICIPO-EXCEDE-SALDO, con available, total y applied); cada aplicación no pasa del saldo de su compra (400 FDN-PAGO-EXCEDE-SALDO, con index); las compras son del MISMO proveedor del anticipo (400 FDN-COMPROBANTE-TERCEROS, con index); la fecha no es anterior al anticipo (400 FDN-ANTICIPO-FECHA) ni futura ni en período cerrado. 409 FDN-ANTICIPO-NO-APLICABLE: ese id no es un anticipo en firme (un recibo, un egreso sin anticipo, un cruce, uno anulado). 409 FDN-COMPROBANTE-EN-CURSO: el anticipo se está usando en este momento; espera y repite con el mismo requestId.\nrequestId OBLIGATORIO (8 a 100 letras, números, - o _), DETERMINISTA (p. ej. 'cruce-' + número del anticipo + _id de la compra), nunca aleatorio. Repetirlo con el mismo contenido no duplica (200 replayed: true); con otro, 409 FDN-SOLICITUD-DISTINTA. 202 con data.pending: true = quedó en proceso: repite la misma llamada más tarde, nunca por otra vía.\nFlujo: primero dryRun: true (no escribe ni gasta número; data.documents trae el saldo antes y después de cada compra y data.advance el saldo del anticipo), muéstraselo a la persona y solo con su aprobación repite SIN dryRun con el mismo requestId. Respuesta 201: data.voucher (el cruce) y data.advance (saldo del anticipo después).\nDeshacer: se anula EL CRUCE con void_treasury_voucher (no el anticipo): los abonos salen de las compras y el anticipo recupera su saldo. El egreso del anticipo no se puede anular mientras tenga cruces vivos (409 FDN-ANTICIPO-APLICADO con crossings).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -966,7 +1028,7 @@
     },
     {
       "name": "create_company",
-      "description": "Crear una empresa (o actualizarla si ya existe: upsert por idNumber/NIT primero y por name después). Body plano → properties: name, industry, website, email, phone, address, city, cityCode, country, idType, idNumber, size, notes y cualquier propiedad custom. Requiere name o idNumber. Permiso companies:write. CIUDAD (catálogo DANE, modo estricto): cityCode (5 dígitos, ej. 05001 = Medellín) o city inequívoco; ambiguo/desconocido → 422 CITY_UNRESOLVED con candidates (reintenta con cityCode; si candidates viene vacío, búscalo con search_municipalities); cityCode inexistente → 400 INVALID_CITY_CODE. state (departamento en texto) sirve de pista para homónimos; stateCode siempre se deriva del cityCode. Nunca elijas un candidato por el usuario. IDENTIFICACIÓN (modo estricto): idType = código DIAN (13 cédula, 31 NIT, 22 CE, 41 pasaporte, 42 doc. extranjero, 50 NIT de otro país…) o un texto inequívoco ('CC', 'NIT'); idNumber sin puntos (para NIT el DV va en dv; si lo mandas pegado o con guion se separa solo; si falta se calcula). idType ambiguo o desconocido ('1', '11', 'Documento') → 422 ID_TYPE_UNRESOLVED con candidates: pregunta al usuario y reintenta con el código; idNumber inválido para el tipo → 400 INVALID_ID_NUMBER. Nunca elijas un candidato por el usuario. ",
+      "description": "Crear una empresa (o actualizarla si ya existe: upsert por idNumber/NIT primero y por name después). Body plano → properties: name, industry, website, email, phone, address, city, cityCode, country, idType, idNumber, size, notes y cualquier propiedad custom. Requiere name o idNumber. Permiso companies:write. CIUDAD (catálogo DANE, modo estricto): cityCode (5 dígitos, ej. 05001 = Medellín) o city inequívoco; ambiguo/desconocido → 422 CITY_UNRESOLVED con candidates (reintenta con cityCode; si candidates viene vacío, búscalo con search_municipalities); cityCode inexistente → 400 INVALID_CITY_CODE. state (departamento en texto) sirve de pista para homónimos; stateCode siempre se deriva del cityCode. Nunca elijas un candidato por el usuario. IDENTIFICACIÓN (modo estricto): idType = código DIAN (13 cédula, 31 NIT, 22 CE, 41 pasaporte, 42 doc. extranjero, 50 NIT de otro país…) o un texto inequívoco ('CC', 'NIT'); idNumber sin puntos (para NIT el DV va en dv; si lo mandas pegado o con guion se separa solo; si falta se calcula). idType ambiguo o desconocido ('1', '11', 'Documento') → 422 ID_TYPE_UNRESOLVED con candidates: pregunta al usuario y reintenta con el código; idNumber inválido para el tipo → 400 INVALID_ID_NUMBER. Nunca elijas un candidato por el usuario. DATOS DE EXÓGENA (opcionales, modo estricto): firstSurname, secondSurname, firstGivenName, otherGivenNames (nombres de una persona natural en cuatro partes), personType (natural | juridica) y countryCode (tabla de países DIAN, 169 = Colombia); un valor que no sirve → 400 INVALID_FISCAL_FIELD con field. ",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -985,6 +1047,30 @@
           },
           "dv": {
             "description": "DV del NIT (idType 31); si falta se calcula",
+            "type": "string"
+          },
+          "firstSurname": {
+            "description": "Primer apellido (persona natural; para la exógena de la DIAN)",
+            "type": "string"
+          },
+          "secondSurname": {
+            "description": "Segundo apellido",
+            "type": "string"
+          },
+          "firstGivenName": {
+            "description": "Primer nombre (persona natural)",
+            "type": "string"
+          },
+          "otherGivenNames": {
+            "description": "Otros nombres (segundo nombre en adelante)",
+            "type": "string"
+          },
+          "personType": {
+            "description": "Tipo de persona: natural o juridica (una persona natural con NIT es natural)",
+            "type": "string"
+          },
+          "countryCode": {
+            "description": "País con la tabla de la DIAN, 3 dígitos (169 = Colombia, 249 = Estados Unidos; NO es ISO). Un nombre de país inequívoco también sirve",
             "type": "string"
           },
           "city": {
@@ -1062,7 +1148,7 @@
     },
     {
       "name": "create_contact",
-      "description": "Create (or update if exists) a contact. At least one of email, mobile, whatsapp_phone, whatsappUserId or linkedConversationId required. CLIENTE SIN NÚMERO (BSUID): desde 2026 un cliente de WhatsApp puede escribir sin teléfono, identificado por un BSUID tipo 'CO.2983224498705179' (sale en contact.whatsappUserId de las conversaciones). Ese valor va en whatsappUserId, NUNCA en mobile/whatsapp_phone (si llega ahí se mueve solo). Si el cliente ya existe por número, se reutiliza. CONVERSACIÓN ENLAZADA: linkedConversationId (_id de una conversación de la org) cuenta como medio — un lead de Instagram/Messenger sin teléfono se crea con first_name + linkedConversationId — y enlaza la conversación al contacto; de otra org o inexistente → 404 CONVERSATION_NOT_FOUND, con otro contacto ya enlazado → 409 CONVERSATION_ALREADY_LINKED (trae contactId). Sin first_name, al crear se usa el nombre del perfil de la conversación, luego el número. Buenas prácticas: llena SIEMPRE que se pueda source (de dónde salió el lead), companyType (Personal/Empresa/Proveedor/Cliente/Otro u opciones de la org) y city — un contacto sin segmentación no sirve para filtrar ni para campañas. Si no tienes esos datos, pregúntale al usuario. CIUDAD (catálogo DANE, modo estricto): manda cityCode (5 dígitos, ej. 05001 = Medellín) o un city inequívoco; si city es ambiguo (ej. 'Rionegro': Antioquia 05615 / Santander 68615), está mal escrito o no existe, la API responde 422 CITY_UNRESOLVED con `candidates` [{code, shortName, stateName}] y NO crea el contacto: pregunta el departamento y reintenta con cityCode. Con candidates: [] (mal escrita o desconocida) busca el código con search_municipalities. Un cityCode inexistente responde 400 INVALID_CITY_CODE. Nunca elijas un candidato por el usuario. Sin city/cityCode no se toca nada; con country distinto de Colombia, city es texto libre. IDENTIFICACIÓN (modo estricto): idType = código DIAN (13 cédula, 31 NIT, 22 CE, 41 pasaporte, 42 doc. extranjero, 50 NIT de otro país…) o un texto inequívoco ('CC', 'NIT'); idNumber sin puntos (para NIT el DV va en dv; si lo mandas pegado o con guion se separa solo; si falta se calcula). idType ambiguo o desconocido ('1', '11', 'Documento') → 422 ID_TYPE_UNRESOLVED con candidates: pregunta al usuario y reintenta con el código; idNumber inválido para el tipo → 400 INVALID_ID_NUMBER. Nunca elijas un candidato por el usuario. ",
+      "description": "Create (or update if exists) a contact. At least one of email, mobile, whatsapp_phone, whatsappUserId or linkedConversationId required. CLIENTE SIN NÚMERO (BSUID): desde 2026 un cliente de WhatsApp puede escribir sin teléfono, identificado por un BSUID tipo 'CO.2983224498705179' (sale en contact.whatsappUserId de las conversaciones). Ese valor va en whatsappUserId, NUNCA en mobile/whatsapp_phone (si llega ahí se mueve solo). Si el cliente ya existe por número, se reutiliza. CONVERSACIÓN ENLAZADA: linkedConversationId (_id de una conversación de la org) cuenta como medio — un lead de Instagram/Messenger sin teléfono se crea con first_name + linkedConversationId — y enlaza la conversación al contacto; de otra org o inexistente → 404 CONVERSATION_NOT_FOUND, con otro contacto ya enlazado → 409 CONVERSATION_ALREADY_LINKED (trae contactId). Sin first_name, al crear se usa el nombre del perfil de la conversación, luego el número. Buenas prácticas: llena SIEMPRE que se pueda source (de dónde salió el lead), companyType (Personal/Empresa/Proveedor/Cliente/Otro u opciones de la org) y city — un contacto sin segmentación no sirve para filtrar ni para campañas. Si no tienes esos datos, pregúntale al usuario. CIUDAD (catálogo DANE, modo estricto): manda cityCode (5 dígitos, ej. 05001 = Medellín) o un city inequívoco; si city es ambiguo (ej. 'Rionegro': Antioquia 05615 / Santander 68615), está mal escrito o no existe, la API responde 422 CITY_UNRESOLVED con `candidates` [{code, shortName, stateName}] y NO crea el contacto: pregunta el departamento y reintenta con cityCode. Con candidates: [] (mal escrita o desconocida) busca el código con search_municipalities. Un cityCode inexistente responde 400 INVALID_CITY_CODE. Nunca elijas un candidato por el usuario. Sin city/cityCode no se toca nada; con country distinto de Colombia, city es texto libre. IDENTIFICACIÓN (modo estricto): idType = código DIAN (13 cédula, 31 NIT, 22 CE, 41 pasaporte, 42 doc. extranjero, 50 NIT de otro país…) o un texto inequívoco ('CC', 'NIT'); idNumber sin puntos (para NIT el DV va en dv; si lo mandas pegado o con guion se separa solo; si falta se calcula). idType ambiguo o desconocido ('1', '11', 'Documento') → 422 ID_TYPE_UNRESOLVED con candidates: pregunta al usuario y reintenta con el código; idNumber inválido para el tipo → 400 INVALID_ID_NUMBER. Nunca elijas un candidato por el usuario. DATOS DE EXÓGENA (opcionales, modo estricto): firstSurname, secondSurname, firstGivenName, otherGivenNames (nombres de una persona natural en cuatro partes), personType (natural | juridica) y countryCode (tabla de países DIAN, 169 = Colombia); un valor que no sirve → 400 INVALID_FISCAL_FIELD con field. ",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1131,6 +1217,30 @@
           },
           "dv": {
             "description": "Dígito de verificación, solo para NIT (idType 31); si falta se calcula",
+            "type": "string"
+          },
+          "firstSurname": {
+            "description": "Primer apellido (persona natural; para la exógena de la DIAN)",
+            "type": "string"
+          },
+          "secondSurname": {
+            "description": "Segundo apellido",
+            "type": "string"
+          },
+          "firstGivenName": {
+            "description": "Primer nombre (persona natural)",
+            "type": "string"
+          },
+          "otherGivenNames": {
+            "description": "Otros nombres (segundo nombre en adelante)",
+            "type": "string"
+          },
+          "personType": {
+            "description": "Tipo de persona: natural o juridica (una persona natural con NIT es natural)",
+            "type": "string"
+          },
+          "countryCode": {
+            "description": "País con la tabla de la DIAN, 3 dígitos (169 = Colombia, 249 = Estados Unidos; NO es ISO). Un nombre de país inequívoco también sirve",
             "type": "string"
           },
           "phone": {
@@ -3671,7 +3781,7 @@
     },
     {
       "name": "create_receipt",
-      "description": "Registrar un RECIBO DE CAJA (RC): dinero que entra a un banco o una caja por facturas de venta y/o conceptos (POST /api/treasury/receipts). Requiere invoices:write y la contabilidad activada. Para cobrar facturas una por una o en lote desde un extracto, register_invoice_payments sigue sirviendo (con libros también crea un recibo por factura); usa create_receipt cuando un solo pago cubre varias facturas del mismo cliente, o para anticipos y otros ingresos.\nrequestId es OBLIGATORIO (8 a 100 letras, números, guion o guion bajo), uno por recibo, DETERMINISTA a partir de la línea de origen (cuenta + fecha + línea del extracto + facturas), nunca aleatorio: repetir un lote no duplica. Si la llamada falla por red, tarda o responde 202 / 503, repítela con el MISMO requestId y el MISMO contenido: no duplica (200 replayed: true). Con otro contenido: 409 FDN-SOLICITUD-DISTINTA. Un replayed con data.voucher.status 'voided' (se anuló en la web) NO es un cobro registrado: solo 'applied' lo es; confírmalo con la persona y usa otro requestId si hay que registrarlo de nuevo.\nFlujo: primero dryRun: true (no gasta número; data.documents trae el saldo antes y después de cada factura), muéstraselo a la persona y aplica sin dryRun con el mismo requestId solo con su aprobación.\napplications: [{ saleId, amount }] (saleId = el _id de la factura de venta, el invoiceId de list_receivables). concepts: [{ kind, description, amount, account? }] con kind 'advance' (anticipo de cliente), 'otherIncome' (otro ingreso) o 'account' (con account: cualquier cuenta que reciba movimientos; así se cobra un saldo inicial de cartera). Al menos una aplicación o un concepto; máximo 50 y 20. party { id, name } (los dos obligatorios si lo mandas) obligatorio sin aplicaciones; con aplicaciones de varios clientes, 400 FDN-COMPROBANTE-TERCEROS. date YYYY-MM-DD no futura ni en período cerrado (409 FDN-PERIODO-CONGELADO). bankAccountId de list_bank_accounts o la cuenta por defecto (sin ella, 400 code FDN-SIN-CUENTA-DE-DINERO-POR-DEFECTO). Montos en texto decimal o número con máximo dos decimales.\nAjuste al peso (rounding { amount }): cuando al banco entraron unos centavos o pesos distintos de lo que se aplica a las facturas, la diferencia va en rounding.amount CON SIGNO (lo que entró menos lo aplicado; p. ej. '-0.40' si entró $0,40 menos). El total del recibo = aplicaciones + conceptos + rounding.amount. Solo con al menos una aplicación. Es UN ajuste por comprobante y se mide POR DOCUMENTO: es el de la ÚLTIMA aplicación, no pasa del tope de la empresa para un documento (por defecto $1.000; con 0 queda apagado; NO se multiplica por el número de aplicaciones) y es menor que la plata que de verdad se movió por ese documento: si no, 400 FDN-AJUSTE-EXCEDE-TOPE. Si el cobro viene de una línea del extracto, usa create_voucher_from_bank_line, que calcula el ajuste y deja la línea cruzada.\nRespuestas: 201 creado; 200 en dryRun o replayed. 202 con data.pending: true NO es error ni éxito: quedó en proceso y se termina solo; repite la misma llamada más tarde o búscalo con list_treasury_vouchers, nunca por otra vía. Errores de fusion-dian: status 400 (validación) o 409 (conflicto) con code / fdnCode = FDN-…; los de una factura traen index (409 FDN-NO-COBRABLE, 400 FDN-ABONO-INVALIDO…). Un campo que no existe → 400 FIELD_NOT_ALLOWED. Un recibo mal grabado se anula con void_treasury_voucher (solo el token de un propietario o un contador, con motivo, dryRun primero y la aprobación de la persona); con otro token, la persona lo anula desde la web.",
+      "description": "Registrar un RECIBO DE CAJA (RC): dinero que entra a un banco o una caja por facturas de venta y/o conceptos (POST /api/treasury/receipts). Requiere invoices:write y la contabilidad activada. Para cobrar facturas una por una o en lote desde un extracto, register_invoice_payments sigue sirviendo (con libros también crea un recibo por factura); usa create_receipt cuando un solo pago cubre varias facturas del mismo cliente, o para anticipos y otros ingresos.\nrequestId es OBLIGATORIO (8 a 100 letras, números, guion o guion bajo), uno por recibo, DETERMINISTA a partir de la línea de origen (cuenta + fecha + línea del extracto + facturas), nunca aleatorio: repetir un lote no duplica. Si la llamada falla por red, tarda o responde 202 / 503, repítela con el MISMO requestId y el MISMO contenido: no duplica (200 replayed: true). Con otro contenido: 409 FDN-SOLICITUD-DISTINTA. Un replayed con data.voucher.status 'voided' (se anuló en la web) NO es un cobro registrado: solo 'applied' lo es; confírmalo con la persona y usa otro requestId si hay que registrarlo de nuevo.\nFlujo: primero dryRun: true (no gasta número; data.documents trae el saldo antes y después de cada factura), muéstraselo a la persona y aplica sin dryRun con el mismo requestId solo con su aprobación.\napplications: [{ saleId, amount }] (saleId = el _id de la factura de venta, el invoiceId de list_receivables). concepts: [{ kind, description, amount, account? }] con kind 'advance' (anticipo de cliente), 'otherIncome' (otro ingreso) o 'account' (con account: cualquier cuenta que reciba movimientos; así se cobra un saldo inicial de cartera). Al menos una aplicación o un concepto; máximo 50 y 20. party { id, name } (los dos obligatorios si lo mandas) obligatorio sin aplicaciones; con aplicaciones de varios clientes, 400 FDN-COMPROBANTE-TERCEROS. date YYYY-MM-DD no futura ni en período cerrado (409 FDN-PERIODO-CONGELADO). bankAccountId de list_bank_accounts o la cuenta por defecto (sin ella, 400 code FDN-SIN-CUENTA-DE-DINERO-POR-DEFECTO). Montos en texto decimal o número con máximo dos decimales.\nAjuste al peso (rounding { amount }): cuando al banco entraron unos centavos o pesos distintos de lo que se aplica a las facturas, la diferencia va en rounding.amount CON SIGNO (lo que entró menos lo aplicado; p. ej. '-0.40' si entró $0,40 menos). El total del recibo = aplicaciones + conceptos + rounding.amount. Solo con al menos una aplicación. Es UN ajuste por comprobante y se mide POR DOCUMENTO: es el de la ÚLTIMA aplicación, no pasa del tope de la empresa para un documento (por defecto $1.000; con 0 queda apagado; NO se multiplica por el número de aplicaciones) y es menor que la plata que de verdad se movió por ese documento: si no, 400 FDN-AJUSTE-EXCEDE-TOPE. Si el cobro viene de una línea del extracto, usa create_voucher_from_bank_line, que calcula el ajuste y deja la línea cruzada.\nRespuestas: 201 creado; 200 en dryRun o replayed. 202 con data.pending: true NO es error ni éxito: quedó en proceso y se termina solo; repite la misma llamada más tarde o búscalo con list_treasury_vouchers, nunca por otra vía. Errores de fusion-dian: status 400 (validación) o 409 (conflicto) con code / fdnCode = FDN-…; los de una factura traen index (409 FDN-NO-COBRABLE, 400 FDN-ABONO-INVALIDO…). Un campo que no existe → 400 FIELD_NOT_ALLOWED. Un recibo mal grabado se anula con void_treasury_voucher (solo el token de un propietario o un contador, con motivo, dryRun primero y la aprobación de la persona); con otro token, la persona lo anula desde la web.\nAnticipo y factura después: si el cliente ya pagó un anticipo (recibo con concepto advance) y luego se emite su factura, NO registres otro recibo por la parte cubierta (sumaría dinero que no entró) ni anules el anticipo: aplícalo con apply_advance_to_invoice y cobra con create_receipt solo el saldo que quede.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -5526,6 +5636,69 @@
       "group": "accounting"
     },
     {
+      "name": "get_accounting_exogena_format",
+      "description": "Borrador de UN formato de exógena de un año gravable (GET /api/accounting/taxes/exogena/{year}/formats/{format}). Requiere invoices:read Y purchases:read y el token de una persona propietaria o contadora. Solo lectura. Devuelve data.draft (columnas con los títulos del prevalidador, totales, valor total, errores y avisos) y data.rows paginadas (cada fila: concepto, tercero, valores en pesos enteros y sus avisos), con nextCursor para la página siguiente. Sirve para revisar con la contadora qué va a reportarse y qué tercero tiene datos incompletos. Los valores son un borrador: se corrigen en la web (Contabilidad → Impuestos → Información exógena).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Año gravable, ej. 2025"
+          },
+          "format": {
+            "type": "string",
+            "description": "Formato de 4 dígitos: 1001 pagos, 1003 retenciones que nos practicaron, 1005 IVA descontable, 1006 IVA generado, 1007 ingresos, 1008 cuentas por cobrar, 1009 cuentas por pagar, 1010 socios, 1011 declaraciones, 1012 bancos e inversiones, 1004 descuentos"
+          },
+          "cursor": {
+            "description": "nextCursor de la página anterior",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Filas por página (máximo 500, por defecto 100)",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "q": {
+            "description": "Texto a buscar en las filas (número o nombre del tercero)",
+            "type": "string"
+          },
+          "onlyIssues": {
+            "description": "true = solo las filas con errores o avisos",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "year",
+          "format"
+        ]
+      },
+      "group": "accounting"
+    },
+    {
+      "name": "get_accounting_exogena_summary",
+      "description": "Resumen de la información exógena (medios magnéticos de la DIAN) de un año gravable (GET /api/accounting/taxes/exogena/{year}/summary). Requiere invoices:read Y purchases:read, el módulo de contabilidad y el token de una persona propietaria o contadora. Solo lectura: NO genera los XML, no marca nada como presentado y no envía nada a la DIAN (eso es de la web). Trae, por formato (1001, 1003, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1004), el número de filas, el valor total, los errores y avisos y si ya se generó o presentó; además los terceros incompletos, el vencimiento según el NIT y avisos (p. ej. libros apagados: las cifras salen solo de los documentos). Un año con definición provisional lo dice en status y provisionalNotes.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Año gravable, ej. 2025 (se presenta en el año siguiente)"
+          }
+        },
+        "required": [
+          "year"
+        ]
+      },
+      "group": "accounting"
+    },
+    {
       "name": "get_accounting_third_party_ledger",
       "description": "Auxiliar de un tercero (GET /api/accounting/ledger/third-party). Requiere invoices:read Y purchases:read y el token de una persona propietaria o contadora. Solo lectura. Devuelve data.ledger: todo lo que se le causó, pagó o cobró a ese proveedor o cliente en el período, por cuenta, con saldos. Sirve para responder «¿cuánto le debo de verdad a este proveedor según los libros?» y cruzarlo con list_payables.",
       "inputSchema": {
@@ -6704,7 +6877,7 @@
     },
     {
       "name": "get_treasury_voucher",
-      "description": "Un recibo de caja o comprobante de egreso con sus aplicaciones (documento, valor, paymentId, state), conceptos y rastro (GET /api/treasury/vouchers/:id). Requiere invoices:read (RC) o purchases:read (CE). Id que no existe: 404 FDN-COMPROBANTE-TESORERIA-NO-EXISTE. Un egreso que pagó un ANTICIPO (concepto advance) trae advanceBalance { total, applied, available, uses[] }: lo que le queda para cruzar con compras (apply_advance_to_purchase). Un cruce de anticipo trae advance { voucherId, number, account } (el anticipo que consumió).",
+      "description": "Un recibo de caja o comprobante de egreso con sus aplicaciones (documento, valor, paymentId, state), conceptos y rastro (GET /api/treasury/vouchers/:id). Requiere invoices:read (RC) o purchases:read (CE). Id que no existe: 404 FDN-COMPROBANTE-TESORERIA-NO-EXISTE. Un egreso que pagó un ANTICIPO o un recibo que recibió un ANTICIPO (concepto advance) trae advanceBalance { total, applied, available, uses[] }: lo que le queda para cruzar con compras (apply_advance_to_purchase) o con facturas de venta (apply_advance_to_invoice). Un cruce de anticipo trae advance { voucherId, number, account } (el anticipo que consumió).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7077,7 +7250,7 @@
     },
     {
       "name": "list_bank_accounts",
-      "description": "Cuentas de dinero de la empresa: bancos y cajas (GET /api/treasury/bank-accounts). Requiere invoices:read y que la empresa tenga la contabilidad activada; si no la tiene responde 403 PLAN_MODULE_REQUIRED o 409 (FDN_NOT_ENABLED, FDN_MIXED_OWNERSHIP, FDN-CONTABILIDAD-APAGADA) y no hay nada que elegir: register_invoice_payments funciona igual sin bankAccountId.\nSirve para elegir el bankAccountId de un cobro en register_invoice_payments cuando el pago NO entró a la cuenta por defecto. Cada fila: id, kind (bank = banco, cash = caja), name, bankName, accountType, accountNumber, ledgerAccount (cuenta contable) y active. Solo lectura: por API y MCP no se crean ni editan cuentas de dinero, ni se anulan recibos.\nSALDO: con withBalance: true cada fila trae además balance, el saldo EN LIBROS de esa cuenta (texto con dos decimales; positivo = dinero que la empresa tiene, negativo = sobregiro; \"0.00\" sin movimientos), y la respuesta trae balanceAsOf (la fecha de corte). asOf (YYYY-MM-DD) pide el saldo a otra fecha: lo registrado con fecha posterior no cuenta; sin asOf es a hoy (hora de Bogotá). Es lo que dice la contabilidad (comprobantes vigentes de la cuenta contable de esa cuenta de dinero), NO el saldo del banco: es el mismo summary.booksBalance de get_reconciliation para un extracto que termina ese día, y lo que falte registrar (comisiones, 4x1000, pagos sin comprobante) no está. balance null: cuenta desactivada cuya cuenta contable usa hoy otra cuenta activa. Sin withBalance ni asOf la respuesta no trae saldo. Mandar asOf ya pide el saldo (no hace falta withBalance). Una fecha que no existe responde 400 con code FDN-CUENTA-DINERO-INVALIDA.",
+      "description": "Cuentas de dinero de la empresa: bancos y cajas (GET /api/treasury/bank-accounts). Requiere invoices:read y que la empresa tenga la contabilidad activada; si no la tiene responde 403 PLAN_MODULE_REQUIRED o 409 (FDN_NOT_ENABLED, FDN_MIXED_OWNERSHIP, FDN-CONTABILIDAD-APAGADA) y no hay nada que elegir: register_invoice_payments funciona igual sin bankAccountId.\nSirve para elegir el bankAccountId de un cobro en register_invoice_payments cuando el pago NO entró a la cuenta por defecto. Cada fila: id, kind (bank = banco, cash = caja), name, bankName, bankNit y bankDv (NIT del banco, para la exógena; null si no se ha llenado), accountType, accountNumber, ledgerAccount (cuenta contable) y active. Solo lectura: por API y MCP no se crean ni editan cuentas de dinero, ni se anulan recibos.\nSALDO: con withBalance: true cada fila trae además balance, el saldo EN LIBROS de esa cuenta (texto con dos decimales; positivo = dinero que la empresa tiene, negativo = sobregiro; \"0.00\" sin movimientos), y la respuesta trae balanceAsOf (la fecha de corte). asOf (YYYY-MM-DD) pide el saldo a otra fecha: lo registrado con fecha posterior no cuenta; sin asOf es a hoy (hora de Bogotá). Es lo que dice la contabilidad (comprobantes vigentes de la cuenta contable de esa cuenta de dinero), NO el saldo del banco: es el mismo summary.booksBalance de get_reconciliation para un extracto que termina ese día, y lo que falte registrar (comisiones, 4x1000, pagos sin comprobante) no está. balance null: cuenta desactivada cuya cuenta contable usa hoy otra cuenta activa. Sin withBalance ni asOf la respuesta no trae saldo. Mandar asOf ya pide el saldo (no hace falta withBalance). Una fecha que no existe responde 400 con code FDN-CUENTA-DINERO-INVALIDA.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11239,7 +11412,7 @@
     },
     {
       "name": "update_company",
-      "description": "Actualizar una empresa por ID (merge de properties por key: los campos enviados se actualizan o agregan, el resto se conserva). Si cambia el name se sincroniza en los contactos vinculados. Permiso companies:write. CIUDAD (catálogo DANE, modo estricto): cityCode (5 dígitos) o city inequívoco; ambiguo/desconocido → 422 CITY_UNRESOLVED con candidates (reintenta con cityCode; si candidates viene vacío, búscalo con search_municipalities); cityCode inexistente → 400 INVALID_CITY_CODE. state (texto) es pista para homónimos; stateCode siempre se deriva. IDENTIFICACIÓN (modo estricto): idType = código DIAN (13 cédula, 31 NIT, 22 CE, 41 pasaporte, 42 doc. extranjero, 50 NIT de otro país…) o un texto inequívoco ('CC', 'NIT'); idNumber sin puntos (para NIT el DV va en dv; si lo mandas pegado o con guion se separa solo; si falta se calcula). idType ambiguo o desconocido ('1', '11', 'Documento') → 422 ID_TYPE_UNRESOLVED con candidates: pregunta al usuario y reintenta con el código; idNumber inválido para el tipo → 400 INVALID_ID_NUMBER. Nunca elijas un candidato por el usuario. ",
+      "description": "Actualizar una empresa por ID (merge de properties por key: los campos enviados se actualizan o agregan, el resto se conserva). Si cambia el name se sincroniza en los contactos vinculados. Permiso companies:write. CIUDAD (catálogo DANE, modo estricto): cityCode (5 dígitos) o city inequívoco; ambiguo/desconocido → 422 CITY_UNRESOLVED con candidates (reintenta con cityCode; si candidates viene vacío, búscalo con search_municipalities); cityCode inexistente → 400 INVALID_CITY_CODE. state (texto) es pista para homónimos; stateCode siempre se deriva. IDENTIFICACIÓN (modo estricto): idType = código DIAN (13 cédula, 31 NIT, 22 CE, 41 pasaporte, 42 doc. extranjero, 50 NIT de otro país…) o un texto inequívoco ('CC', 'NIT'); idNumber sin puntos (para NIT el DV va en dv; si lo mandas pegado o con guion se separa solo; si falta se calcula). idType ambiguo o desconocido ('1', '11', 'Documento') → 422 ID_TYPE_UNRESOLVED con candidates: pregunta al usuario y reintenta con el código; idNumber inválido para el tipo → 400 INVALID_ID_NUMBER. Nunca elijas un candidato por el usuario. DATOS DE EXÓGENA (opcionales, modo estricto): firstSurname, secondSurname, firstGivenName, otherGivenNames (nombres de una persona natural en cuatro partes), personType (natural | juridica) y countryCode (tabla de países DIAN, 169 = Colombia); un valor que no sirve → 400 INVALID_FISCAL_FIELD con field. ",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11261,6 +11434,30 @@
           },
           "dv": {
             "description": "DV del NIT (idType 31); si falta se calcula",
+            "type": "string"
+          },
+          "firstSurname": {
+            "description": "Primer apellido (persona natural; para la exógena de la DIAN)",
+            "type": "string"
+          },
+          "secondSurname": {
+            "description": "Segundo apellido",
+            "type": "string"
+          },
+          "firstGivenName": {
+            "description": "Primer nombre (persona natural)",
+            "type": "string"
+          },
+          "otherGivenNames": {
+            "description": "Otros nombres (segundo nombre en adelante)",
+            "type": "string"
+          },
+          "personType": {
+            "description": "Tipo de persona: natural o juridica (una persona natural con NIT es natural)",
+            "type": "string"
+          },
+          "countryCode": {
+            "description": "País con la tabla de la DIAN, 3 dígitos (169 = Colombia, 249 = Estados Unidos; NO es ISO). Un nombre de país inequívoco también sirve",
             "type": "string"
           },
           "industry": {
@@ -11361,7 +11558,7 @@
     },
     {
       "name": "update_contact",
-      "description": "Actualizar un contacto por ID (PUT /contacts/:id): merge de properties por key, los campos que no se envían se conservan. companyId null o '' desvincula la empresa. CIUDAD (catálogo DANE, modo estricto): cityCode (5 dígitos) o city inequívoco; ambiguo/desconocido → 422 CITY_UNRESOLVED con candidates (reintenta con cityCode; si candidates viene vacío, búscalo con search_municipalities); cityCode inexistente → 400 INVALID_CITY_CODE. stateCode siempre se deriva del cityCode (el del body se ignora). Sin city/cityCode no se toca la ubicación. IDENTIFICACIÓN (modo estricto): idType = código DIAN (13 cédula, 31 NIT, 22 CE, 41 pasaporte, 42 doc. extranjero, 50 NIT de otro país…) o un texto inequívoco ('CC', 'NIT'); idNumber sin puntos (para NIT el DV va en dv; si lo mandas pegado o con guion se separa solo; si falta se calcula). idType ambiguo o desconocido ('1', '11', 'Documento') → 422 ID_TYPE_UNRESOLVED con candidates: pregunta al usuario y reintenta con el código; idNumber inválido para el tipo → 400 INVALID_ID_NUMBER. Nunca elijas un candidato por el usuario. Sin idType/idNumber/dv no se toca la identificación.",
+      "description": "Actualizar un contacto por ID (PUT /contacts/:id): merge de properties por key, los campos que no se envían se conservan. companyId null o '' desvincula la empresa. CIUDAD (catálogo DANE, modo estricto): cityCode (5 dígitos) o city inequívoco; ambiguo/desconocido → 422 CITY_UNRESOLVED con candidates (reintenta con cityCode; si candidates viene vacío, búscalo con search_municipalities); cityCode inexistente → 400 INVALID_CITY_CODE. stateCode siempre se deriva del cityCode (el del body se ignora). Sin city/cityCode no se toca la ubicación. IDENTIFICACIÓN (modo estricto): idType = código DIAN (13 cédula, 31 NIT, 22 CE, 41 pasaporte, 42 doc. extranjero, 50 NIT de otro país…) o un texto inequívoco ('CC', 'NIT'); idNumber sin puntos (para NIT el DV va en dv; si lo mandas pegado o con guion se separa solo; si falta se calcula). idType ambiguo o desconocido ('1', '11', 'Documento') → 422 ID_TYPE_UNRESOLVED con candidates: pregunta al usuario y reintenta con el código; idNumber inválido para el tipo → 400 INVALID_ID_NUMBER. Nunca elijas un candidato por el usuario. DATOS DE EXÓGENA (opcionales, modo estricto): firstSurname, secondSurname, firstGivenName, otherGivenNames (nombres de una persona natural en cuatro partes), personType (natural | juridica) y countryCode (tabla de países DIAN, 169 = Colombia); un valor que no sirve → 400 INVALID_FISCAL_FIELD con field. Sin idType/idNumber/dv no se toca la identificación.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -11437,6 +11634,30 @@
           },
           "dv": {
             "description": "DV del NIT (idType 31)",
+            "type": "string"
+          },
+          "firstSurname": {
+            "description": "Primer apellido (persona natural; para la exógena de la DIAN)",
+            "type": "string"
+          },
+          "secondSurname": {
+            "description": "Segundo apellido",
+            "type": "string"
+          },
+          "firstGivenName": {
+            "description": "Primer nombre (persona natural)",
+            "type": "string"
+          },
+          "otherGivenNames": {
+            "description": "Otros nombres (segundo nombre en adelante)",
+            "type": "string"
+          },
+          "personType": {
+            "description": "Tipo de persona: natural o juridica (una persona natural con NIT es natural)",
+            "type": "string"
+          },
+          "countryCode": {
+            "description": "País con la tabla de la DIAN, 3 dígitos (169 = Colombia, 249 = Estados Unidos; NO es ISO). Un nombre de país inequívoco también sirve",
             "type": "string"
           },
           "phone": {
