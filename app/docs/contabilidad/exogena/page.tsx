@@ -41,6 +41,7 @@ const toc = [
   { id: "presentado", label: "Presentado y reemplazos" },
   { id: "anio-2026", label: "Año gravable 2026" },
   { id: "roles", label: "Quién puede hacer qué" },
+  { id: "api-y-mcp", label: "Por la API y un asistente" },
   { id: "faq", label: "Preguntas frecuentes" },
 ];
 
@@ -617,6 +618,27 @@ export default function ExogenaPage() {
           />
           <P>
             Los roles se explican en <a href="/docs/settings#users" style={link}>Configuración → Usuarios</a>.
+          </P>
+        </section>
+
+        <section id="api-y-mcp" className="mb-10">
+          <H2>Por la API y un asistente</H2>
+          <P>
+            La exógena también se puede <B>consultar</B> desde una integración o un asistente de IA conectado por MCP,
+            por ejemplo para revisar con tu contador qué va a reportarse. Es solo lectura: generar los XML, marcarlos
+            como presentados, anularlos y corregir terceros se hace en la web.
+          </P>
+          <Table
+            head={["Qué", "API", "Herramienta MCP"]}
+            rows={[
+              ["Resumen del año: filas, valor total, errores y avisos por formato, terceros incompletos y vencimiento", "GET /api/accounting/taxes/exogena/{año}/summary", "get_accounting_exogena_summary"],
+              ["Borrador de un formato, con sus filas paginadas (buscar por tercero o ver solo las filas con problemas)", "GET /api/accounting/taxes/exogena/{año}/formats/{formato}", "get_accounting_exogena_format"],
+            ]}
+          />
+          <P>
+            Necesitan el módulo de contabilidad, un token con permisos de leer facturas y compras, y que el token sea de
+            una persona propietaria o contadora. El detalle está en la <a href="/docs/api" style={link}>referencia de la
+            API</a> y en <a href="/docs/mcp" style={link}>las herramientas MCP</a>.
           </P>
         </section>
 
