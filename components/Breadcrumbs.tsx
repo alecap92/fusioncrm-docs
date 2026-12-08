@@ -17,6 +17,7 @@ const labels: Record<string, string> = {
   invoices: "Facturación",
   "alta-dian": "Alta en la DIAN",
   contabilidad: "Contabilidad",
+  exogena: "Información exógena",
   products: "Productos",
   reports: "Reportes",
   "lead-scoring": "Lead Scoring",
