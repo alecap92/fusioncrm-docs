@@ -174,6 +174,7 @@ export default function ContabilidadPage() {
               [<B key="b">Facturación</B>, "Inventario", <>Existencias y Ajustes de inventario. Aparece solo si tu empresa tiene el <a href="#inventario" style={link}>inventario</a> encendido.</>],
               [<B key="b">Contabilidad</B>, "Libros", "Comprobantes, Balance de prueba, Libro diario y Mayor y balances."],
               [<B key="b">Contabilidad</B>, "Estados y cierre", "Estados financieros, Revisión y Cierre del año."],
+              [<B key="b">Contabilidad</B>, "Impuestos", <>Los <a key="a" href="#impuestos" style={link}>borradores</a> de IVA, retención en la fuente y anticipo del Simple, y la <a key="e" href="/docs/contabilidad/exogena" style={link}>información exógena</a>.</>],
               [<B key="b">Contabilidad</B>, "Configuración", <>Catálogo de cuentas, Saldos iniciales y Ajustes de contabilidad, que te lleva a <a href="#ajustes-contabilidad" style={link}>Ajustes → Contabilidad</a>.</>],
             ]}
           />
@@ -2103,6 +2104,10 @@ export default function ContabilidadPage() {
             Las cifras son para que tu contador las revise y diligencie el formulario en el portal de la DIAN. Nada de
             esta pantalla se envía a la DIAN ni genera comprobantes.
           </Callout>
+          <P>
+            En el mismo grupo está la <a href="/docs/contabilidad/exogena" style={link}>información exógena</a>, el
+            reporte anual de la DIAN: tiene su propia página.
+          </P>
           <H3 id="impuestos-borrador">Cómo leer un borrador</H3>
           <Table
             head={["Parte", "Qué muestra"]}
@@ -2147,7 +2152,7 @@ export default function ContabilidadPage() {
               <>Importaciones, AIU, IVA no descontable, retenciones asumidas y sanciones, en el IVA.</>,
               <>Autorretenciones y retenciones de nómina, en la retención en la fuente.</>,
               <>La tabla de tarifas del Simple es la general por grupo y tramo: tu contador debe validarla para tu actividad antes de pagar.</>,
-              <>El ICA de varios municipios, el calendario tributario y la información exógena.</>,
+              <>El ICA de varios municipios y el calendario tributario.</>,
             ]}
           />
         </section>
@@ -2306,7 +2311,7 @@ export default function ContabilidadPage() {
               <><B>Inventario con varias bodegas, lotes, series o producción.</B> El inventario es de una sola bodega y costo promedio: mira <a href="#inventario-limites" style={link}>lo que no hace</a>.</>,
               <><B>Un rol de auxiliar contable.</B> No hay un rol intermedio que registre comprobantes sin ser propietario ni contador. Hoy los libros los escriben solo ellos dos.</>,
               <><B>Anular un recibo por la API o por un asistente.</B> Un recibo se anula desde la web.</>,
-              <><B>Presentar impuestos.</B> Los <a href="#impuestos" style={link}>borradores de IVA, retención y Simple</a> son para tu contador: FusionCRM no presenta declaraciones ante la DIAN ni arma la de renta.</>,
+              <><B>Presentar impuestos.</B> Los <a href="#impuestos" style={link}>borradores de IVA, retención y Simple</a> son para tu contador: FusionCRM no presenta declaraciones ante la DIAN ni arma la de renta. La <a href="/docs/contabilidad/exogena" style={link}>información exógena</a> sí la arma, con el XML listo, pero subirla a la DIAN la haces tú.</>,
               <><B>Nómina.</B> No se liquida ni se contabiliza sola.</>,
             ]}
           />

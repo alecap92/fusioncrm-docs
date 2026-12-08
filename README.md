@@ -77,6 +77,7 @@ app/
 │   ├── mass-campaigns/       # Campañas masivas
 │   ├── quotes/               # Cotizaciones
 │   ├── invoices/             # Facturación electrónica DIAN
+│   ├── contabilidad/exogena/ # Información exógena DIAN (11 formatos, XML + Excel)
 │   ├── products/             # Catálogo de productos
 │   ├── reports/              # Reportes y analytics
 │   ├── lead-scoring/         # Lead Scoring
