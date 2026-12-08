@@ -393,7 +393,7 @@ export default function ExogenaPage() {
           <Table
             head={["Formato", "Sin identificación…", "Qué hace FusionCRM"]}
             rows={[
-              ["1006 y 1007", "Se admite para los clientes que no se identificaron.", <>Las facturas a <B key="b">consumidor final</B> y las ventas sin cédula se suman en 222222222 «CONSUMIDOR FINAL».</>],
+              ["1006 y 1007", "Se admite para los clientes que no se identificaron.", <>Las facturas a <B key="b">consumidor final</B> y las ventas sin cédula se suman en 222222222: en el 1007 con el nombre «CONSUMIDOR FINAL» y en el 1006 con «CUANTÍAS MENORES», como lo pide la norma.</>],
               ["1001", <>Se admite para los pagos de <B key="b">menos de 3 UVT</B> por tercero en el año, sumando todos sus conceptos.</>, "Esos pagos van a 222222222 «CUANTÍAS MENORES», concepto por concepto. Los que tienen retención siempre van con el tercero. Por encima del tope, un pago sin identificar es un error que bloquea."],
               ["1008 y 1009", <>Se admite para los saldos de <B key="b">menos de 12 UVT</B> por tercero y concepto.</>, "Van a 222222222. Por encima del tope, un saldo sin identificar es un error que bloquea."],
               ["1005", "No se admite: cada proveedor va identificado. Solo el IVA de devoluciones a clientes no identificados va a 222222222.", "Una compra con IVA y sin NIT del proveedor es un error que bloquea el formato hasta que lo completes."],
