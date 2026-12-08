@@ -153,7 +153,10 @@ export default function ApiPage() {
             como herramientas para Claude, Cursor u otros clientes compatibles.
           </p>
           <Callout type="note">
-            La API y el MCP están incluidos en los planes <strong>Pro</strong> y <strong>Empresarial</strong>.
+            La API y el MCP están incluidos en los planes <strong>Pro</strong> y <strong>Empresarial</strong> y en{" "}
+            <strong>Contabilidad</strong> (con Contabilidad sola, solo contactos, empresas, cotizaciones, productos,
+            facturación, compras y libros; lo demás responde 403 <code>PLAN_MODULE_REQUIRED</code> con{" "}
+            <code>{'module: "crm"'}</code>).
             Con el Básico (o durante la prueba gratis) no puedes crear ni renovar tokens, y las llamadas
             responden 403 con el código <code>PLAN_MODULE_REQUIRED</code> y <code>{'module: "api"'}</code>.
             Cambia de plan en Configuración → Plan.
@@ -400,7 +403,7 @@ export default function ApiPage() {
             Aplican los mismos topes y funciones del plan que en la app (contactos, empresas, listas,
             formularios, landing pages, documentos de conocimiento; campañas de WhatsApp, agentes IA,
             lead scoring, reportes personalizados y plantillas PDF desde el plan Pro). Mientras tu plan
-            incluya la API (Pro o Empresarial), leer, borrar y desprogramar no se bloquean por las funciones
+            incluya la API (Pro, Empresarial o Contabilidad), leer, borrar y desprogramar no se bloquean por las funciones
             del plan. Si bajas a Básico, la API y el MCP dejan de responder, también para leer; tus datos
             siguen en la app. Si <code>create_contact</code> (o <code>POST /contacts</code> con empresa) no tiene cupo de
             empresas, el contacto se crea sin empresa y la respuesta trae{" "}

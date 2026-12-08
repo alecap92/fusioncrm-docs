@@ -136,7 +136,7 @@ export default function SettingsPage() {
                 {[
                   ["Propietario", "Acceso total: usuarios, plan, exportaciones y toda la configuración. Puede haber más de uno. Ocupa un asiento."],
                   ["Empleado", "Usa todo el CRM, menos lo reservado al propietario (exportar, pagar el plan, crear usuarios). Ocupa un asiento."],
-                  ["Contador", "Solo contactos, empresas y facturación, y solo en la web. Necesita Contabilidad (facturación electrónica). Con Contabilidad, un contador no ocupa asiento."],
+                  ["Contador", "Solo contactos, empresas, facturación, compras y libros: en la web y, si conecta su IA, por MCP con ese mismo alcance. Necesita Contabilidad (facturación electrónica) y ocupa asiento como cualquier usuario."],
                 ].map(([r, p]) => (
                   <tr key={r}>
                     <td className="p-3 border-b font-medium" style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>{r}</td>
@@ -315,7 +315,8 @@ export default function SettingsPage() {
             En <strong style={{ color: "var(--foreground)" }}>Configuración → Desarrollador → Conectores MCP</strong> (solo
             propietarios) creas las credenciales con las que Claude, ChatGPT o Cursor se conectan al
             servidor MCP de FusionCRM y operan el CRM con más de 200 herramientas. El MCP viene en los
-            planes Pro y Empresarial, igual que la API.
+            planes Pro y Empresarial y en Contabilidad, igual que la API. Con Contabilidad sola, la IA solo ve
+            contactos, empresas, cotizaciones, productos, facturación, compras y, si los tienes, los libros.
           </p>
           <ol className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
             <li>1. <em>Crear conector MCP</em> y ponle un nombre que diga desde dónde se conecta (ej. «Claude Desktop - Producción»).</li>
@@ -507,7 +508,8 @@ export default function SettingsPage() {
           <ul className="space-y-1 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
             <li>• $79.900 al mes o $799.000 al año, con documentos ilimitados, certificado de firma digital incluido y la habilitación ante la DIAN sin costo.</li>
             <li>• La sumas encima de cualquier plan del CRM, con la misma fecha de renovación, o la contratas sola si solo necesitas facturar (sin el CRM: contactos, empresas, productos, facturación y compras).</li>
-            <li>• Sola, incluye al dueño y un contador; encima de un plan del CRM, suma un contador que no ocupa asiento.</li>
+            <li>• Sola, incluye 1 usuario y hasta 1.000 contactos y 1.000 empresas. Un contador ocupa asiento como cualquier usuario: si el dueño no es el contador y necesitas los dos, súmale el plan Básico.</li>
+            <li>• Trae la API y el MCP: puedes conectar Claude u otra IA a tu facturación, tus compras y tus libros. Sin un plan del CRM, la IA no alcanza negocios, conversaciones, campañas ni automatizaciones.</li>
             <li>• El pago mensual tiene una permanencia mínima de 3 meses desde que la contratas, sola o encima de un plan: si cancelas antes, la cancelación aplica al cumplirse ese plazo y hasta entonces se sigue cobrando. El pago anual no tiene permanencia aparte.</li>
             <li>• Si cancelas tu plan del CRM antes de cumplir los 3 meses de Contabilidad, el plan termina al final de su periodo, pero Contabilidad se sigue cobrando hasta cumplir la permanencia. Mientras tanto tu cuenta solo usa Contabilidad (contactos, empresas, productos, facturación y compras). Al cumplirse, termina.</li>
           </ul>
