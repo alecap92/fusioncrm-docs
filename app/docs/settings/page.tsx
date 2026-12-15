@@ -234,14 +234,17 @@ export default function SettingsPage() {
             En Configuración → Correo → Cuentas de correo configuras:
           </p>
           <ul className="space-y-1 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
-            <li>• <strong style={{ color: "var(--foreground)" }}>Configuración SMTP</strong>: el correo desde el que salen tus envíos.</li>
+            <li>• <strong style={{ color: "var(--foreground)" }}>Desde dónde envías</strong>: la cuenta de Google o Microsoft que conectaste, o un servidor SMTP propio.</li>
             <li>• <strong style={{ color: "var(--foreground)" }}>Mis firmas</strong>: puedes pegar la firma que ya usas en Gmail u Outlook.</li>
-            <li>• <strong style={{ color: "var(--foreground)" }}>Cuentas de correo</strong> que llenan tu bandeja de entrada: Gmail (y Google Workspace), Yahoo, iCloud, Zoho, Hostinger y cPanel.</li>
+            <li>• <strong style={{ color: "var(--foreground)" }}>Cuentas de correo</strong> que llenan tu bandeja de entrada: Gmail (y Google Workspace), Outlook (Hotmail y Microsoft 365), Yahoo, iCloud, Zoho, Hostinger y cPanel.</li>
             <li>• Reglas de asignación, para repartir los correos que llegan entre tu equipo.</li>
           </ul>
           <Callout type="warning">
-            Gmail, Yahoo e iCloud piden una <strong>contraseña de aplicación</strong> (Zoho también, si tienes
-            verificación en dos pasos). Outlook, Hotmail y Microsoft 365 todavía no se pueden conectar.
+            Gmail y Outlook (Hotmail y Microsoft 365) se conectan con <strong>Conectar con Google</strong> o{" "}
+            <strong>Conectar con Microsoft</strong>: inicias sesión en el proveedor y el CRM nunca ve tu contraseña.
+            Outlook solo se conecta así. Yahoo e iCloud piden una <strong>contraseña de aplicación</strong> (Zoho
+            también, si tienes verificación en dos pasos). Ver{" "}
+            <a href="/docs/email#connect" style={{ color: "#d1345b" }}>Conectar cuenta de email</a>.
           </Callout>
           <p className="mt-4" style={{ color: "var(--muted-foreground)" }}>
             En el mismo grupo Correo está <a href="#mass-email" style={{ color: "#d1345b" }}>Remitente y dominio</a>{" "}
