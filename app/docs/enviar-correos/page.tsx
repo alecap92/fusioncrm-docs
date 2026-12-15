@@ -261,7 +261,7 @@ export default function EnviarCorreosPage() {
           <P>
             Son los correos de conversación: los escribes desde <B>Comunicación → Correo → Redactar</B>, desde la ficha
             de un contacto. Salen por tu propia cuenta (la de{" "}
-            <B>Envío (SMTP)</B>), así que el cliente ve tu correo de siempre y su respuesta llega a tu bandeja. Quedan
+            <B>Desde dónde envías</B>, en Configuración → Correo → Cuentas de correo), así que el cliente ve tu correo de siempre y su respuesta llega a tu bandeja. Quedan
             en la actividad del contacto.
           </P>
           <P>

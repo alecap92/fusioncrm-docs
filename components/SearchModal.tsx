@@ -20,6 +20,7 @@ const searchIndex = [
   { title: "Reenviar un mensaje, cotización o factura", href: "/docs/conversations#forward", section: "Conversaciones", keywords: ["reenviar", "compartir", "mensaje", "cotizacion", "factura", "otro cliente"] },
   { title: "Templates WhatsApp", href: "/docs/whatsapp-templates", section: "Templates", keywords: ["templates", "plantillas", "whatsapp"] },
   { title: "Bandeja de entrada de correo", href: "/docs/email", section: "Email", keywords: ["email", "correo", "inbox", "bandeja"] },
+  { title: "Conectar Outlook, Hotmail o Microsoft 365", href: "/docs/email#connect", section: "Email", keywords: ["outlook", "hotmail", "microsoft 365", "office 365", "conectar con microsoft", "conectar con google", "gmail", "oauth", "smtp autenticado"] },
   { title: "Campañas de email masivo", href: "/docs/mass-campaigns", section: "Campañas", keywords: ["masivo", "campanas", "email marketing", "bulk"] },
   { title: "Autenticar el dominio de tu correo (DKIM, SPF, DMARC)", href: "/docs/correo-dominio", section: "Email", keywords: ["dominio", "autenticar dominio", "dkim", "spf", "dmarc", "dns", "cname", "spam", "remitente", "entregabilidad", "correo en spam", "promociones"] },
   { title: "Cloudflare: registros de correo con la nube gris (Solo DNS)", href: "/docs/correo-dominio#cloudflare", section: "Email", keywords: ["cloudflare", "nube naranja", "nube gris", "solo dns", "dns only", "proxy", "host corto", "dominio repetido", "godaddy", "hostinger", "cpanel"] },
