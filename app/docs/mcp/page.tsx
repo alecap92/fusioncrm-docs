@@ -162,6 +162,9 @@ export default function McpPage() {
               "«Resume los negocios cerrados este mes por vendedor.»",
               "«Mueve la conversación de Carlos a Oportunidad y agrégale una nota.»",
               "«Envía la plantilla de seguimiento de WhatsApp a los contactos de la lista Feria 2026.»",
+              "«Crea una campaña de correo para la lista Prospectos 2027, muéstrame el preflight y prográmala para mañana a las 9.»",
+              "«Registra en el negocio de Ana una llamada de hoy y una visita para el viernes.»",
+              "«Importa estas 300 empresas del archivo; primero haz una prueba sin guardar.»",
             ].map((q) => (
               <div key={q} className="p-3 rounded-lg border text-sm" style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>{q}</div>
             ))}
@@ -353,12 +356,31 @@ export default function McpPage() {
             Desde septiembre de 2026 la IA también <strong>configura</strong> el CRM: pipelines y
             etapas, campos personalizados, plantillas, reglas de puntuación, actividades,
             calendario y landing pages. Límites a propósito: las automatizaciones se crean siempre
-            como <strong>borrador</strong> y las publica una persona en la app. Las campañas también
+            como <strong>borrador</strong> y las publica una persona en la app. Las campañas de WhatsApp también
             nacen como borrador; la IA puede <strong>programarlas</strong> para una fecha futura
             (<code>schedule_campaign</code>, y quitar la programación con <code>unschedule_campaign</code>),
             pero solo si la plantilla está aprobada y hay destinatarios, y enviarlas en el momento
             solo se hace desde la app con <em>Enviar ahora</em>. Las integraciones solo se leen, sin
             claves ni contraseñas.
+          </Callout>
+          <Callout type="warning" title="Correos: una campaña, no send_email uno por uno">
+            <code>send_email</code> y <code>send_email_template</code> son para correos <strong>1:1</strong> desde tu buzón.
+            Para mandar el mismo correo a varios contactos, la IA debe crear una <strong>campaña de correo</strong>:{" "}
+            <code>create_email_campaign_draft</code> (borrador con lista, asunto y contenido),{" "}
+            <code>get_email_campaign_preflight</code> (a cuántos llega y desde qué remitente) y{" "}
+            <code>schedule_email_campaign</code> (con fecha o <code>sendNow</code> para enviarla ya). Sale por el envío
+            masivo con tu dominio autenticado, enlace de baja y métricas. Si la IA usa <code>send_email</code> en ráfaga
+            (10 correos en 30 minutos, o 5 o más destinatarios en uno), FusionCRM le responde con un aviso para que pare
+            y cree la campaña. Guía en <a href="/docs/enviar-correos#asistente" style={{ color: "#d1345b" }}>Cómo mandar correos</a>.
+          </Callout>
+          <Callout type="note" title="Nuevo el 15 de diciembre de 2026">
+            Actividades del timeline de un negocio (<code>list/create/update/delete_deal_activity</code>; antes quedaban en
+            el contacto), importar empresas en lote con prueba previa y reversible (<code>import_companies</code>, hasta
+            500 filas por llamada), y migrar el historial de otro software: ventas con o sin CUFE, compras y recibos (
+            <code>import_historical_invoices</code>, <code>import_historical_purchases</code>,{" "}
+            <code>import_historical_receipts</code>, con <code>get_historical_import_summary</code> y{" "}
+            <code>rollback_historical_import</code>). Detalle en{" "}
+            <a href="/docs/contabilidad#historial" style={{ color: "#d1345b" }}>Contabilidad → Historial de otro software</a>.
           </Callout>
           <Callout type="note" title="Pagos con la contabilidad activada">
             Si tu empresa tiene la contabilidad activada, pedirle a la IA que registre el pago de una factura

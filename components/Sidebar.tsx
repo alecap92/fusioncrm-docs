@@ -215,6 +215,9 @@ const navigation: NavItem[] = [
     children: [
       { title: "Bandeja de entrada", href: "/docs/email" },
       { title: "Conectar cuenta de correo", href: "/docs/email#connect" },
+      { title: "Quién ve cada buzón", href: "/docs/email#mailbox-access" },
+      { title: "Autenticar tu dominio", href: "/docs/correo-dominio" },
+      { title: "Cómo mandar correos", href: "/docs/enviar-correos" },
       { title: "Asignar correos al equipo", href: "/docs/email#assign" },
       { title: "Redactar correo", href: "/docs/email#compose" },
       { title: "Correos programados", href: "/docs/email#scheduled" },

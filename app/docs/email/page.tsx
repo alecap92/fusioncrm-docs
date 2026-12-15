@@ -24,6 +24,7 @@ export const metadata: Metadata = {
 const toc = [
   { id: "overview", label: "Bandeja de entrada" },
   { id: "connect", label: "Conectar cuenta de correo" },
+  { id: "mailbox-access", label: "Quién ve cada buzón" },
   { id: "assign", label: "Asignar correos al equipo" },
   { id: "compose", label: "Redactar correo" },
   { id: "scheduled", label: "Correos programados" },
@@ -89,7 +90,7 @@ export default function EmailPage() {
             {[
               { tab: "Envío (SMTP)", desc: "Tu cuenta personal para ENVIAR: por aquí salen los correos que redactas, las cotizaciones y las respuestas. Cada usuario configura la suya." },
               { tab: "Firmas", desc: "Tus firmas reutilizables. Puedes tener varias (comercial, soporte, personal) y marcar una como predeterminada." },
-              { tab: "Bandeja de entrada", desc: "Los buzones de la EMPRESA que el CRM lee y muestra en Comunicación → Correo. Son compartidos por todo el equipo, no personales." },
+              { tab: "Bandeja de entrada", desc: "Los buzones que el CRM lee y muestra en Comunicación → Correo. Cada buzón lo ve solo su dueño, salvo que el propietario lo comparta (ver Quién ve cada buzón)." },
             ].map((t) => (
               <div key={t.tab} className="flex gap-3 p-3 rounded-lg border" style={{ borderColor: "var(--border)" }}>
                 <span style={{ color: "#3b82f6" }}>✦</span>
@@ -117,6 +118,21 @@ export default function EmailPage() {
             permite entrar iniciando sesión con su cuenta, y esa conexión todavía no está disponible
             en el CRM.
           </Callout>
+        </section>
+
+        <section id="mailbox-access" className="mb-10">
+          <h2 className="text-2xl font-bold mb-4" style={{ color: "var(--foreground)" }}>Quién ve cada buzón</h2>
+          <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
+            Desde el 15 de diciembre de 2026 cada buzón es de su dueño: un vendedor ve su correo, no el de gerencia.
+            En <strong style={{ color: "var(--foreground)" }}>Configuración → Correo → Cuentas de correo</strong> cada
+            cuenta dice <em>Solo lo ve…</em> o <em>Lo ve todo el equipo</em>.
+          </p>
+          <ul className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
+            <li>• El <strong style={{ color: "var(--foreground)" }}>propietario</strong> ve siempre todos los buzones y, con <strong style={{ color: "var(--foreground)" }}>Cambiar quién lo ve</strong>, elige si un buzón lo ven ciertas personas (por ejemplo un jefe que revisa el de su equipo) o todo el equipo.</li>
+            <li>• Un buzón nuevo nace visible solo para el usuario que tiene ese correo; si el correo no es de ningún usuario, solo para los propietarios hasta que lo compartan.</li>
+            <li>• Los buzones de equipo (ventas@, comercial@…) que ya estaban conectados siguen siendo de todo el equipo, con su reparto automático.</li>
+            <li>• Si te asignan un correo de un buzón que no ves, igual lo puedes abrir, responder y reasignar: aparece arriba de tu bandeja.</li>
+          </ul>
         </section>
 
         <section id="assign" className="mb-10">
@@ -224,7 +240,7 @@ export default function EmailPage() {
 
         <DocNav
           prev={{ href: "/docs/whatsapp-templates", title: "Templates WhatsApp" }}
-          next={{ href: "/docs/mass-campaigns", title: "Campañas Masivas" }}
+          next={{ href: "/docs/correo-dominio", title: "Autentica tu dominio de correo" }}
         />
       </article>
 

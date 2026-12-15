@@ -288,6 +288,7 @@ export default function DealsPage() {
           <ul className="space-y-1 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
             <li>• Si le pones un <strong style={{ color: "var(--foreground)" }}>recordatorio</strong> a la actividad, se convierte en el <strong style={{ color: "var(--foreground)" }}>próximo paso</strong> del negocio.</li>
             <li>• Registrar ciertos tipos de actividad puede marcar solo ítems del <strong style={{ color: "var(--foreground)" }}>checklist de cierre</strong>, según lo configures en el pipeline.</li>
+            <li>• Por <a href="/docs/mcp" style={{ color: "#d1345b" }}>MCP</a> y por la API (<code>/api/deals/:id/activities</code>) también se registran en el negocio: <code>list_deal_activities</code>, <code>create_deal_activity</code>, <code>update_deal_activity</code> (por ejemplo, marcarla hecha) y <code>delete_deal_activity</code>. La herramienta <code>create_activity</code> es otra cosa: el seguimiento de la ficha del contacto o la empresa.</li>
           </ul>
         </section>
 
