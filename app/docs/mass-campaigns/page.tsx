@@ -87,7 +87,7 @@ export default function MassCampaignsPage() {
             {[
               { n: "1", t: "Ve a Comunicación → Email Marketing", d: "En el menú superior." },
               { n: "2", t: "Crea nueva campaña", d: "Pulsa \"Nueva Campaña\" y asigna un nombre interno." },
-              { n: "3", t: "Escribe el asunto y el texto de vista previa", d: "El asunto es lo que verá el destinatario. El remitente no se elige aquí: se configura una sola vez en Ajustes → Envío masivo." },
+              { n: "3", t: "Escribe el asunto y el texto de vista previa", d: "El asunto es lo que verá el destinatario. El remitente no se elige aquí: se configura una sola vez en Ajustes → Correo → Remitente y dominio." },
               { n: "4", t: "Diseña el contenido", d: "Arma el correo con el editor de bloques que arrastras: Logo, Encabezado, Texto, 2 Columnas, Imagen, Separador, Botón, Espacio, Redes Sociales y Footer." },
               { n: "5", t: "Selecciona la lista de contactos", d: "Las campañas siempre van a una lista (ver Segmentación)." },
               { n: "6", t: "Programa y guarda", d: "Elige fecha y hora y pulsa \"Guardar Campaña\". Para enviarla ya, usa \"Enviar ahora\" en la lista de campañas." },
@@ -101,10 +101,19 @@ export default function MassCampaignsPage() {
               </li>
             ))}
           </ol>
-          <Callout type="warning">
-            Por ahora los correos masivos no se personalizan por contacto: si escribes{" "}
-            <code style={{ color: "#d1345b" }}>{"{{nombre}}"}</code> u otra variable, llegará tal cual.
-            Tampoco hay envío de prueba; revisa bien la vista previa antes de enviar.
+          <Callout type="tip" title="Antes de la primera campaña">
+            Configura el remitente y autentica tu dominio en Configuración → Correo → Remitente y dominio: es lo que más
+            pesa para no caer en spam. Guía paso a paso en{" "}
+            <a href="/docs/correo-dominio" style={{ color: "#d1345b" }}>Autentica el dominio de tu correo</a>. Al crear la
+            campaña, un aviso arriba te dice desde qué remitente va a salir.
+          </Callout>
+          <Callout type="note" title="Personaliza con variables">
+            Escribe <code style={{ color: "#d1345b" }}>{"{{firstName}}"}</code>,{" "}
+            <code style={{ color: "#d1345b" }}>{"{{companyName}}"}</code> o cualquier propiedad del contacto en el asunto o
+            el contenido y cada uno recibe su valor; si a un contacto le falta, queda vacía. Las listas dinámicas
+            funcionan (hasta 10.000 contactos) y se manda un solo correo por dirección aunque esté repetida. Para
+            probar, mándate una prueba desde Remitente y dominio o haz la campaña a una lista con tu propio correo.
+            Más en <a href="/docs/enviar-correos" style={{ color: "#d1345b" }}>Cómo mandar correos</a>.
           </Callout>
           <Callout type="note">
             FusionCRM agrega solo el enlace para darse de baja. Los contactos que se dan de baja dejan
@@ -215,6 +224,8 @@ export default function MassCampaignsPage() {
           <h2 className="text-2xl font-bold mb-4" style={{ color: "var(--foreground)" }}>Buenas prácticas</h2>
           <div className="space-y-3">
             {[
+              { tip: "Autentica tu dominio", detail: "Con el dominio autenticado tus correos salen firmados por tu empresa y pasan DKIM y DMARC. Es lo que más ayuda a llegar a la bandeja principal." },
+              { tip: "Masivo es campaña, no correo 1:1", detail: "No mandes la misma prospección uno por uno desde tu Outlook o con un asistente de IA usando send_email: termina en spam y sin métricas. Pídele al asistente una campaña." },
               { tip: "Segmenta antes de enviar", detail: "Un mensaje relevante para un segmento pequeño tiene mejor rendimiento que un mensaje genérico para toda la base." },
               { tip: "Prueba el asunto", detail: "El asunto determina si el email se abre. Prueba diferentes versiones antes del envío masivo." },
               { tip: "Horario óptimo de envío", detail: "Martes a jueves, entre 9am-11am y 2pm-4pm tienen las mayores tasas de apertura." },
@@ -233,7 +244,7 @@ export default function MassCampaignsPage() {
         </section>
 
         <DocNav
-          prev={{ href: "/docs/email", title: "Correo" }}
+          prev={{ href: "/docs/enviar-correos", title: "Cómo mandar correos" }}
           next={{ href: "/docs/quotes", title: "Cotizaciones" }}
         />
       </article>

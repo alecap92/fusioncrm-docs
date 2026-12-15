@@ -47,6 +47,7 @@ const toc = [
   { id: "conciliacion", label: "Conciliación bancaria" },
   { id: "inventario", label: "Inventario" },
   { id: "importar", label: "Importar desde otro software" },
+  { id: "historial", label: "Historial de otro software" },
   { id: "libros", label: "Libros" },
   { id: "diario-y-mayor", label: "Libro diario y mayor" },
   { id: "estados-financieros", label: "Estados financieros" },
@@ -1857,6 +1858,33 @@ export default function ContabilidadPage() {
               "Cada saldo queda en su cuenta y su tercero, en uno o varios comprobantes de apertura. Al terminar, la pantalla te da el enlace a cada uno y al balance de prueba.",
               "La cartera y las cuentas por pagar que venían de antes entran como saldo por tercero, no factura por factura. Se cobran o se pagan después con un recibo o un egreso, usando el concepto «Otra cuenta».",
               "Si intentas importar otra vez el mismo archivo con la misma fecha, la pantalla te avisa antes para que no queden duplicados.",
+            ]}
+          />
+        </section>
+
+        <section id="historial" className="mb-10">
+          <H2>Historial de otro software: ventas, compras y recibos</H2>
+          <P>
+            Los saldos iniciales traen lo que debes y te deben, pero no el detalle. Si quieres ver en FusionCRM las
+            facturas, compras y recibos de los años anteriores (por cliente, por proveedor, en cartera), se cargan por
+            la API o con un asistente de IA conectado por <a href="/docs/mcp" style={link}>MCP</a>, que lee los reportes
+            exportados de tu otro software. Solo el propietario o el contador pueden hacerlo.
+          </P>
+          <Steps
+            items={[
+              <>Primero fija la <B>fecha de saldos iniciales</B> en Ajustes → Contabilidad (por ejemplo, 31 de diciembre del año anterior). Lo fechado hasta ese día nunca se contabiliza, así el historial no descuadra los saldos que ya cargaste.</>,
+              <><B>Ventas</B> (<code>import_historical_invoices</code>): las facturas que la DIAN ya aceptó, con su prefijo, número y CUFE. Las ventas que el otro software tiene <B>sin CUFE</B> (no electrónicas) entran como venta no electrónica con su número original (por ejemplo FV-3-473) y sus abonos.</>,
+              <><B>Compras</B> (<code>import_historical_purchases</code>): con el número, la fecha y el NIT del proveedor; pagadas o por pagar.</>,
+              <><B>Recibos</B> (<code>import_historical_receipts</code>): abonos a las ventas ya importadas, con el número del recibo del otro software.</>,
+              <>Cuadra con <code>get_historical_import_summary</code>: totales por año y por tercero para comparar contra los reportes del otro software.</>,
+            ]}
+          />
+          <Bullets
+            items={[
+              "Nada se envía a la DIAN ni a tus clientes, no gasta documentos del plan ni tu consecutivo, y por defecto no genera asientos (sus cifras ya vienen en los saldos iniciales).",
+              "Cada carga se revisa primero sin guardar (prueba) y se puede repetir sin duplicar: lo ya importado responde «ya existe».",
+              "Un lote de compras o recibos equivocado se deshace completo (rollback_historical_import, solo el propietario). Las ventas no se deshacen, porque un número de factura no se reutiliza: una venta no electrónica equivocada se anula.",
+              "No cubre pagos parciales de compras, notas crédito de compras, retenciones ni inventario.",
             ]}
           />
         </section>

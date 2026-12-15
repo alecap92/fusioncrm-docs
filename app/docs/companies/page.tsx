@@ -122,6 +122,12 @@ export default function CompaniesPage() {
             <code>list_company_contacts</code>. Por API también puedes vincular varios contactos a la vez
             con <code>POST /api/companies/:id/contacts</code>.
           </p>
+          <p className="mt-4" style={{ color: "var(--muted-foreground)" }}>
+            Para cargar muchas empresas de una vez (por ejemplo, el export de otro CRM) usa{" "}
+            <code>import_companies</code> o <code>POST /api/import/companies</code>: hasta 500 filas por llamada, con
+            una prueba previa sin guardar (<code>dryRun</code>). Busca duplicados por NIT y luego por nombre, una celda
+            vacía no borra lo que ya tenías, y la importación se puede deshacer con <code>import_rollback</code>.
+          </p>
         </section>
 
         <DocNav

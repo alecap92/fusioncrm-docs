@@ -16,14 +16,18 @@
     "src/mcp/tools/conversation-pipelines.ts",
     "src/mcp/tools/conversation-read.ts",
     "src/mcp/tools/conversation-stage-batch.ts",
+    "src/mcp/tools/deal-activities.ts",
     "src/mcp/tools/deal-checklists.ts",
     "src/mcp/tools/deal-fields.ts",
     "src/mcp/tools/deal-pipelines.ts",
     "src/mcp/tools/deals.ts",
     "src/mcp/tools/document-templates.ts",
+    "src/mcp/tools/email-campaigns.ts",
     "src/mcp/tools/email-templates.ts",
     "src/mcp/tools/expense-concepts.ts",
     "src/mcp/tools/exports.ts",
+    "src/mcp/tools/historical-invoices.ts",
+    "src/mcp/tools/historical-migration.ts",
     "src/mcp/tools/import.ts",
     "src/mcp/tools/integrations.ts",
     "src/mcp/tools/internal-invoices.ts",
@@ -45,7 +49,7 @@
     "src/mcp/tools/whatsapp-media.ts",
     "src/mcp/tools/whatsapp-templates.ts"
   ],
-  "toolCount": 279,
+  "toolCount": 308,
   "tools": [
     {
       "name": "add_contacts_to_list",
@@ -306,6 +310,95 @@
       "group": "invoices"
     },
     {
+      "name": "apply_opening_advance",
+      "description": "CRUZAR UN ANTICIPO DE LOS SALDOS INICIALES con facturas de venta o compras del mismo tercero (POST /api/treasury/opening-advances/apply), SIN mover dinero y SIN pasar por caja (antes había que hacer un RC y un CE puente). Úsalo cuando el anticipo está en un comprobante de apertura (AP: p. ej. 280505 del cliente) y no en un recibo o egreso (para esos: apply_advance_to_invoice / apply_advance_to_purchase).\nPermisos: invoices:write (con facturas) o purchases:write (con compras) Y el token de una persona PROPIETARIA o CONTADORA (si no, 403 API_ROLE_NOT_ALLOWED). Con la aprobación de la persona.\nentryId = el id del AP y party = el NIT del tercero (list_opening_advances los da, con lo disponible). applications: [{ saleId, amount }] crea un RECIBO de caja nuevo (débito a la cuenta del anticipo, crédito a 130505 clientes) o [{ purchaseId, amount }] un EGRESO nuevo (débito a 220501, crédito a la cuenta del anticipo); los dos con el tercero, method 'Cruce de anticipo' y reference = el número del AP. bankAccountId es solo la etiqueta del comprobante (no mueve el banco); sin él, la cuenta de banco por defecto.\nTopes: no más de lo que le queda al anticipo (400 FDN-ANTICIPO-EXCEDE-SALDO), no más del saldo de cada documento, solo documentos del mismo tercero (400 FDN-COMPROBANTE-TERCEROS), fecha no anterior al AP (400 FDN-ANTICIPO-FECHA) ni futura ni en período cerrado. 409 FDN-ANTICIPO-NO-APLICABLE: ese AP no trae anticipo de ese tercero en ese lado. 404 FDN-APERTURA-NO-EXISTE: el entryId no es un AP.\nrequestId OBLIGATORIO y DETERMINISTA (p. ej. 'cruce-ap-' + número del AP + id del documento). Flujo: primero dryRun: true (data.documents trae el saldo antes y después de cada documento, data.advance el saldo del anticipo), con la aprobación repite SIN dryRun con el mismo requestId. 202 con data.pending: true = quedó en proceso; repite la misma llamada más tarde.\nDeshacer: se anula el cruce con void_treasury_voucher; el anticipo recupera su saldo. El AP no se anula mientras tenga cruces en firme.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "dryRun": {
+            "description": "true = simular sin guardar (recomendado primero)",
+            "type": "boolean"
+          },
+          "entryId": {
+            "type": "string",
+            "description": "id del comprobante de apertura (AP)"
+          },
+          "party": {
+            "type": "string",
+            "description": "NIT o cédula del tercero del anticipo"
+          },
+          "date": {
+            "description": "Fecha del cruce YYYY-MM-DD; sin ella, hoy",
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "bankAccountId": {
+            "description": "Etiqueta del comprobante; no mueve dinero",
+            "type": "string"
+          },
+          "applications": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "saleId": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "saleId",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "purchaseId": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "purchaseId",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "Facturas ({ saleId, amount }) o compras ({ purchaseId, amount }), todas del mismo tipo"
+          }
+        },
+        "required": [
+          "requestId",
+          "entryId",
+          "party",
+          "applications"
+        ]
+      },
+      "group": "general"
+    },
+    {
       "name": "apply_purchase_withholdings",
       "description": "Registrar las retenciones que la empresa le practicó a un proveedor en una compra (PUT /api/purchases/:id/withholdings). Requiere purchases:write. No emite nada ante la DIAN.\nEs lo mismo que el modal «Retenciones» de la compra en la app: quedan pegadas a la compra, bajan lo que se le gira al proveedor (netPayable = total − retenciones) y salen en los informes y en el certificado de retenciones del proveedor.\nDos modos. SIN lines: automático, el servidor calcula con la tabla del año de la fecha de la compra (conceptCode opcional elige el concepto). Si falta la tabla, la UVT o la regla responde 400 con reasons y NO guarda un cero. CON lines: a mano, cada renglón lleva kind (rteFuente, rteIva o rteIca) y amount en COP: el monto que de verdad se descontó en el pago. base, rate y rateType son opcionales (sin ellos se toman los del cálculo). lines: [] deja la compra evaluada en cero (status exempt).\nBases: rteFuente y rteIca van sobre el subtotal (total − IVA); rteIva va sobre el IVA. Qué renglón queda como manual lo decide el servidor comparando con su cálculo.\nREEMPLAZA el set completo de la compra: para corregir un renglón manda todos otra vez. Devuelve data { id, withholdings, withholdingTotal, withheldByKind, netPayable }.\nOrden al conciliar un pago que salió corto por retenciones: PRIMERO esta herramienta, DESPUÉS create_disbursement por el netPayable. Una compra que ya tiene pagos de un comprobante de egreso no cambia de retenciones: responde 409 FDN-COMPRA-CON-PAGOS con los egresos en vouchers. Para cambiarlas hay que anular primero ese egreso: void_treasury_voucher (solo el token de un propietario o un contador, con motivo, dryRun primero y la aprobación de la persona) o, con otro token, la persona lo anula desde la web (Facturación → Cobros y pagos); después se repite y se crea el egreso otra vez. Mira get_purchase_payments antes.\nEn una orden de compra (kind order) las retenciones son estimadas: no entran en informes ni certificados. Un gasto «Sin documento» y una nota crédito no llevan retenciones (400).",
       "inputSchema": {
@@ -401,6 +494,31 @@
       "group": "conversations"
     },
     {
+      "name": "close_reconciliation",
+      "description": "Cerrar una conciliación bancaria (POST /api/treasury/reconciliations/:id/close). Requiere invoices:write Y purchases:write y el token de una persona PROPIETARIA o CONTADORA (si no, 403 API_ROLE_NOT_ALLOWED). Con la aprobación de la persona. rev = el de la última lectura (get_reconciliation; 409 FDN-CONFLICTO si cambió). Antes de cerrar revisa con get_reconciliation que summary.reconciled sea true (diferencia 0, sin líneas pendientes ni cruces rotos): fusion-dian dice lo que falta si no cuadra. Cerrada, sus cruces no se tocan (ni se cruzan ni se deshacen líneas) hasta reabrirla con reopen_reconciliation. Responde data.reconciliation y data.summary.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "id de la conciliación"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "rev de la última lectura"
+          }
+        },
+        "required": [
+          "id",
+          "rev"
+        ]
+      },
+      "group": "invoices"
+    },
+    {
       "name": "conversations_summary",
       "description": "Summary of conversations in a date range: counts, by source and by WhatsApp line (byLine, keyed by lineId with its lineName; sample up to 1000 per page). lineId restricts the sample to one line.",
       "inputSchema": {
@@ -428,6 +546,15 @@
             "description": "UTC offset, default -5 (Colombia)",
             "type": "number"
           },
+          "hidden": {
+            "description": "Chats ocultos de la bandeja: 'exclude' los deja fuera (lo que ve el equipo en la web y la app), 'only' trae solo los ocultos, 'all' (default) trae todo. Cada conversación oculta viene con hidden: true.",
+            "type": "string",
+            "enum": [
+              "exclude",
+              "only",
+              "all"
+            ]
+          },
           "lineId": {
             "description": "ObjectId de una línea de WhatsApp de la organización (ver list_whatsapp_lines): solo conversaciones de esa línea. Una línea de otra org o inexistente responde 400.",
             "type": "string"
@@ -441,8 +568,112 @@
       "group": "conversations"
     },
     {
+      "name": "create_accounting_account",
+      "description": "Crear una cuenta propia en el catálogo (POST /api/accounting/accounts). Requiere invoices:write Y purchases:write y el token de una persona propietaria o contadora; con la aprobación de la persona. code de 2, 4, 6, 8, 10 o 12 dígitos: la cuenta de la que cuelga (el código sin sus dos últimos dígitos) debe existir (si no, créala primero con esta misma tool). Las de 2 y 4 dígitos son encabezados y no reciben movimientos. nature (debit/credit) opcional: por defecto la de su cuenta padre. Nace activa. Antes de crearla, busca con list_accounting_accounts que no exista ya (p. ej. una cuenta del catálogo básico apagada se activa en la web, no se recrea).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Código, ej. 235505"
+          },
+          "name": {
+            "type": "string",
+            "description": "Nombre de la cuenta"
+          },
+          "nature": {
+            "type": "string",
+            "enum": [
+              "debit",
+              "credit"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ]
+      },
+      "group": "accounting"
+    },
+    {
+      "name": "create_accounting_entry",
+      "description": "Registrar un COMPROBANTE CONTABLE manual (CC) (POST /api/accounting/entries): reclasificaciones, ajustes y asientos que no nacen de un documento.\nRequiere invoices:write Y purchases:write, la contabilidad encendida y el token de una persona PROPIETARIA o CONTADORA (si no, 403 API_ROLE_NOT_ALLOWED). Es una corrección contable: SIEMPRE con la aprobación expresa de la persona para ESE comprobante.\nrequestId OBLIGATORIO (8 a 100 letras, números, guion o guion bajo), DETERMINISTA (p. ej. 'cc-' + fecha + motivo corto), nunca aleatorio: repetir con el MISMO requestId y el mismo contenido no duplica (200 replayed: true); con otro contenido, 409 FDN-SOLICITUD-DISTINTA.\nFlujo: PRIMERO dryRun: true (valida forma, cuadre, fecha, período cerrado y catálogo; responde data.entry con id y number en null, sus líneas con el nombre de cada cuenta, y data.nextNumber = el número que probablemente tomará). Muéstraselo a la persona y solo con su aprobación repite SIN dryRun con el mismo requestId (201, data.entry.number).\nValores en texto decimal con máximo dos decimales ('150000.00'); nunca se redondea. La fecha no puede ser futura (422 FDN-COMPROBANTE-FECHA-FUTURA) ni caer en un período cerrado (409 FDN-PERIODO-CONGELADO). Una cuenta que no existe o no recibe movimientos: 422 FDN-CONTABILIDAD-CUENTA-NO-EXISTE (créala con create_accounting_account). Un comprobante no se edita: se anula (void_accounting_entry) y se crea otro con un requestId nuevo.\nlines: de 2 a 500; los débitos deben sumar lo mismo que los créditos (si no, 422 FDN-COMPROBANTE-DESCUADRADO con la diferencia). concept: de qué trata (3 a 300 caracteres).\nNO lo uses para pagar o cobrar documentos: un CC no toca el saldo de las facturas ni de las compras. Para eso: create_receipt, create_disbursement, apply_advance_to_invoice / apply_advance_to_purchase o apply_opening_advance (anticipos de saldos iniciales). Tampoco para reclasificar lo que el motor ya contabiliza solo con una cuenta configurada: se duplicaría.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "dryRun": {
+            "description": "true = simular (recomendado primero)",
+            "type": "boolean"
+          },
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "concept": {
+            "type": "string",
+            "description": "De qué trata el comprobante (3 a 300)"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string",
+                  "description": "Código de una cuenta que recibe movimientos (6 a 12 dígitos; list_accounting_accounts)"
+                },
+                "debit": {
+                  "description": "Débito ('150000.00'); débito O crédito, uno solo y mayor que cero",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "credit": {
+                  "description": "Crédito ('150000.00')",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "thirdParty": {
+                  "description": "NIT o cédula del tercero, solo dígitos y sin dígito de verificación",
+                  "type": "string"
+                },
+                "thirdPartyName": {
+                  "description": "Nombre del tercero (va con thirdParty)",
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "account"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Líneas del comprobante (2 a 500)"
+          }
+        },
+        "required": [
+          "requestId",
+          "date",
+          "concept",
+          "lines"
+        ]
+      },
+      "group": "accounting"
+    },
+    {
       "name": "create_activity",
-      "description": "Registra un seguimiento en la ficha de un contacto y/o empresa (debe venir al menos contactId o companyId, de esta organización). Queda a nombre del dueño del token. Si pones 'reminder' (fecha-hora), el asesor (advisorId) o, sin asesor, quien lo registró recibe un aviso por push y correo a esa hora. Aparece también en el calendario como seguimiento. No envía nada al cliente. Requiere activities:write.",
+      "description": "Registra un seguimiento en la ficha de un contacto y/o empresa (debe venir al menos contactId o companyId, de esta organización). Queda a nombre del dueño del token. Si pones 'reminder' (fecha-hora), el asesor (advisorId) o, sin asesor, quien lo registró recibe un aviso por push y correo a esa hora. Aparece también en el calendario como seguimiento. No envía nada al cliente. Para registrar una actividad en un NEGOCIO (deal) usa create_deal_activity, no esta. Requiere activities:write.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -936,7 +1167,7 @@
     },
     {
       "name": "create_campaign_draft",
-      "description": "Crea el BORRADOR de una campaña masiva de WhatsApp (la de /mass-whatsapp): nombre, lista de contactos de la organización, plantilla aprobada en Meta (nombre, idioma, de dónde sale cada variable {{n}} y la imagen/video de cabecera si la plantilla la lleva) y, opcionalmente, la LÍNEA (número) por la que sale. Sin lineId la campaña sale por la línea por defecto de la organización; si la org tiene varias líneas, elige el id con list_whatsapp_lines (la plantilla tiene que existir en la WABA de ESA línea: list_whatsapp_templates con el mismo lineId). Queda como BORRADOR (estado 'planeacion', sin fecha de envío): NO envía ningún mensaje ni la ejecuta. Para que salga sola a una hora, después usa schedule_campaign (programa en_curso + fecha); para enviarla YA, una persona lo hace desde la app con 'Enviar ahora'. No verifica la plantilla al crear: get_campaign_preflight dice si existe y está aprobada en la línea, y a cuántos les llegaría. Requiere automations:write.",
+      "description": "Crea el BORRADOR de una campaña masiva de WhatsApp (la de /mass-whatsapp; para una campaña de CORREO usa create_email_campaign_draft): nombre, lista de contactos de la organización, plantilla aprobada en Meta (nombre, idioma, de dónde sale cada variable {{n}} y la imagen/video de cabecera si la plantilla la lleva) y, opcionalmente, la LÍNEA (número) por la que sale. Sin lineId la campaña sale por la línea por defecto de la organización; si la org tiene varias líneas, elige el id con list_whatsapp_lines (la plantilla tiene que existir en la WABA de ESA línea: list_whatsapp_templates con el mismo lineId). Queda como BORRADOR (estado 'planeacion', sin fecha de envío): NO envía ningún mensaje ni la ejecuta. Para que salga sola a una hora, después usa schedule_campaign (programa en_curso + fecha); para enviarla YA, una persona lo hace desde la app con 'Enviar ahora'. No verifica la plantilla al crear: get_campaign_preflight dice si existe y está aprobada en la línea, y a cuántos les llegaría. Requiere automations:write.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1634,6 +1865,49 @@
       "group": "deals"
     },
     {
+      "name": "create_deal_activity",
+      "description": "Registra una ACTIVIDAD en el timeline de un NEGOCIO (deal), igual que el detalle del negocio en la web: queda a nombre del dueño del token, actualiza la 'última actividad' del negocio y marca los ítems del checklist de cierre de ese tipo. Con 'reminder' (fecha-hora) queda como próximo paso del negocio y, si el negocio tiene contacto, crea también el seguimiento espejo en su ficha (aviso por push y correo a esa hora). Úsala cuando el usuario hable de un negocio; para un contacto o empresa sin negocio usa create_activity. No envía nada al cliente. Requiere deals:write.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dealId": {
+            "type": "string",
+            "description": "Id del negocio"
+          },
+          "activityType": {
+            "type": "string",
+            "enum": [
+              "llamada",
+              "mensaje",
+              "reunion",
+              "visita",
+              "correo",
+              "whatsapp",
+              "nota"
+            ],
+            "description": "Tipo de actividad"
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000,
+            "description": "Texto de la actividad: qué pasó o qué hay que hacer"
+          },
+          "reminder": {
+            "description": "Fecha-hora ISO 8601 del recordatorio / próximo paso (opcional)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dealId",
+          "activityType",
+          "content"
+        ]
+      },
+      "group": "deals"
+    },
+    {
       "name": "create_deal_field",
       "description": "Crea un campo personalizado en un pipeline de negocios. La clave (key) debe ser única dentro del pipeline (si ya existe responde 400 DUPLICATE_KEY). Un campo select necesita al menos una opción. requiredForStage (opcional) hace el campo obligatorio para LLEGAR a esa etapa, que debe ser del mismo pipeline; enforcement 'block' (default) impide mover el negocio y 'warn' solo avisa. required=true lo exige además al cerrar ganado. NO llena valores en negocios existentes. Requiere fields:write.",
       "inputSchema": {
@@ -2143,8 +2417,58 @@
       "group": "contact-lists"
     },
     {
+      "name": "create_email_campaign_draft",
+      "description": "USA ESTA HERRAMIENTA (y no send_email ni send_email_template) para enviar el MISMO correo a varios contactos: prospección, boletines, invitaciones, promociones. Crea el BORRADOR de una campaña de correo masivo: nombre, asunto, contenido y lista de contactos (estática o dinámica, de list_contact_lists; si los contactos no están en una lista, créala con create_static_contact_list o add_contacts_to_list). El contenido es una plantilla guardada (emailTemplateId, de list_email_templates) o un HTML (emailHtml), con el que se crea una plantilla nueva con el nombre de la campaña (requiere además templates:write). Para un diseño por bloques con el logo usa antes create_email_template y pasa su id. Personalización: {{firstName}}, {{lastName}}, {{companyName}} o cualquier propiedad del contacto en el asunto o el HTML se reemplaza por contacto; si un contacto no la tiene queda vacía (get_email_campaign_preflight dice a cuántos les falta). {{unsubscribe_url}} es su enlace de baja; si la plantilla no lo trae se agrega un pie de baja automático. Las campañas no llevan adjuntos: enlaza el archivo. Sale por el envío masivo de la plataforma (el mismo de /mass-email: Amazon SES o Brevo, con el remitente y el dominio autenticado de la organización), NO por el buzón SMTP del usuario: un correo por contacto, con su enlace de baja, sin los desuscritos ni los rebotes, y con aperturas, clics y bajas medidas por campaña. Queda como BORRADOR: NO envía nada. Luego: get_email_campaign_preflight (a cuántos les llega y desde qué remitente) y schedule_email_campaign (programar o enviar ya). Requiere email:send.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Nombre interno de la campaña, p. ej. 'Gulfood 2027 – prospectos'."
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Asunto del correo. Admite {{variables}} del contacto, p. ej. 'Invitación Gulfood 2027 para {{companyName}}'."
+          },
+          "contactListId": {
+            "type": "string",
+            "description": "Id de la lista de contactos (list_contact_lists). Tiene que ser de esta organización."
+          },
+          "emailTemplateId": {
+            "description": "Id de una plantilla de correo guardada (list_email_templates). Manda esto O emailHtml.",
+            "type": "string"
+          },
+          "emailHtml": {
+            "description": "HTML del correo (se sanitiza, máx 500 KB). Crea una plantilla nueva. Manda esto O emailTemplateId.",
+            "type": "string"
+          },
+          "previewText": {
+            "description": "Texto de vista previa que muestran algunos clientes de correo.",
+            "type": "string",
+            "maxLength": 300
+          },
+          "description": {
+            "description": "Descripción interna.",
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "name",
+          "subject",
+          "contactListId"
+        ]
+      },
+      "group": "campaigns"
+    },
+    {
       "name": "create_email_template",
-      "description": "Crea una plantilla de correo. Manda emailJson (preferido) o emailHtml. Si mandas emailJson, el servidor genera el HTML desde los bloques con el logo de la organización y emailHtml se IGNORA. Si solo mandas emailHtml, se guarda sanitizado (sin scripts ni javascript:, máx 500 KB) y el editor visual de la app no podrá mostrar sus bloques. Bloques admitidos (type): header {text}, text {content}, image {src, alt}, button {label, url}, divider, spacer {height}, logo, social {networks[]}, footer {text} (enlace de baja {{unsubscribe_url}}), twoCols {leftBlocks, rightBlocks}. Solo crea la plantilla: NO envía correos ni crea campañas.",
+      "description": "Crea una plantilla de correo. Manda emailJson (preferido) o emailHtml. Si mandas emailJson, el servidor genera el HTML desde los bloques con el logo de la organización y emailHtml se IGNORA. Si solo mandas emailHtml, se guarda sanitizado (sin scripts ni javascript:, máx 500 KB) y el editor visual de la app no podrá mostrar sus bloques. Bloques admitidos (type): header {text}, text {content}, image {src, alt}, button {label, url}, divider, spacer {height}, logo, social {networks[]}, footer {text} (enlace de baja {{unsubscribe_url}}), twoCols {leftBlocks, rightBlocks}. Solo crea la plantilla: NO envía correos (para enviarla a alguien usa send_email_template). ADJUNTOS (attachments, opcional, máx 5): { libraryFileId } de la Biblioteca, o { fileBase64, filename, mimeType } (hasta 3 MB; la llamada entera no puede pasar de ~5 MB), que se sube a la Biblioteca con la etiqueta \"adjunto-correo\". Tipos: PDF, Word, Excel, PowerPoint, imágenes, TXT, CSV y ZIP. Se envían con send_email_template; las campañas masivas no los usan.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2175,6 +2499,39 @@
           "saved": {
             "description": "true = aparece en la galería de plantillas guardadas.",
             "type": "boolean"
+          },
+          "attachments": {
+            "description": "Adjuntos de la plantilla (máx 5).",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "libraryFileId": {
+                      "description": "Id de un archivo de la Biblioteca (list_library_files) o de un adjunto que la plantilla ya tiene.",
+                      "type": "string"
+                    },
+                    "fileBase64": {
+                      "description": "Archivo nuevo en base64 (máx 3 MB). Se guarda en la Biblioteca.",
+                      "type": "string"
+                    },
+                    "filename": {
+                      "description": "Con fileBase64: nombre con extensión, p. ej. catalogo.pdf.",
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "description": "Con fileBase64: tipo real, p. ej. application/pdf.",
+                      "type": "string"
+                    }
+                  },
+                  "description": "libraryFileId, O fileBase64 + filename + mimeType."
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2239,7 +2596,7 @@
     },
     {
       "name": "create_internal_invoice",
-      "description": "Crear un DOCUMENTO INTERNO de venta (POST /api/invoices/internal). NO es una factura electrónica: NO se envía a la DIAN, NO gasta consecutivo de la resolución ni documentos del plan, y NO tiene validez fiscal frente a la DIAN. Es un soporte interno de la venta con su propia numeración (prefijo VI). Para la factura electrónica usa create_invoice. Requiere invoices:write.\nSolo existe con las ventas de la empresa en el servicio nuevo de facturación (si no, 409 FDN_NOT_ENABLED) y con el documento interno encendido (ver get_internal_invoice_status).\nOBLIGATORIO: requestId (de 8 a 100 letras, números, guion o guion bajo; uno por intento, el mismo si reintentas la misma venta: así un reintento no duplica el documento), customer (identification_number, name, type_document_identification_id), invoice_lines (al menos una), legal_monetary_totals y tax_totals. Mismo formato de líneas, impuestos y cuadre al centavo que create_invoice (el servidor recalcula con tolerancia cero; si necesitas un total redondo, ajusta el precio unitario).\nOPCIONAL: date, time, payment_form, notes, quotationId (cotización de origen), inventory ([{ line, itemId }], solo con el inventario encendido).\nResponde 201 con el documento (id, número asignado en assignedNumber, internal: true, docLabel) o replayed: true si el requestId ya se había usado con el mismo cuerpo. El PDF está en GET /api/invoices/internal/:id/pdf (por la API; no hay herramienta MCP para el PDF).",
+      "description": "Crear un DOCUMENTO INTERNO de venta (POST /api/invoices/internal). NO es una factura electrónica: NO se envía a la DIAN, NO gasta consecutivo de la resolución ni documentos del plan, y NO tiene validez fiscal frente a la DIAN. Es un soporte interno de la venta con su propia numeración (prefijo VI). Para la factura electrónica usa create_invoice. Para cargar ventas HISTÓRICAS de otro software (sin CUFE) usa import_historical_invoices con docType «VI»: conserva el número original y no se contabiliza. Requiere invoices:write.\nSolo existe con las ventas de la empresa en el servicio nuevo de facturación (si no, 409 FDN_NOT_ENABLED) y con el documento interno encendido (ver get_internal_invoice_status).\nOBLIGATORIO: requestId (de 8 a 100 letras, números, guion o guion bajo; uno por intento, el mismo si reintentas la misma venta: así un reintento no duplica el documento), customer (identification_number, name, type_document_identification_id), invoice_lines (al menos una), legal_monetary_totals y tax_totals. Mismo formato de líneas, impuestos y cuadre al centavo que create_invoice (el servidor recalcula con tolerancia cero; si necesitas un total redondo, ajusta el precio unitario).\nOPCIONAL: date, time, payment_form, notes, quotationId (cotización de origen), inventory ([{ line, itemId }], solo con el inventario encendido).\nResponde 201 con el documento (id, número asignado en assignedNumber, internal: true, docLabel) o replayed: true si el requestId ya se había usado con el mismo cuerpo. El PDF está en GET /api/invoices/internal/:id/pdf (por la API; no hay herramienta MCP para el PDF).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3243,6 +3600,79 @@
         ]
       },
       "group": "landings"
+    },
+    {
+      "name": "create_opening_entry",
+      "description": "Registrar un COMPROBANTE DE APERTURA (AP, saldos iniciales) (POST /api/accounting/entries/opening). Lo que falte para cuadrar se registra solo en UNA línea contra la cuenta de contrapartida de saldos iniciales (por defecto 370501): no hay que cuadrarlo a mano.\nRequiere invoices:write Y purchases:write, la contabilidad encendida y el token de una persona PROPIETARIA o CONTADORA (si no, 403 API_ROLE_NOT_ALLOWED). Es una corrección contable: SIEMPRE con la aprobación expresa de la persona para ESE comprobante.\nrequestId OBLIGATORIO (8 a 100 letras, números, guion o guion bajo), DETERMINISTA (p. ej. 'cc-' + fecha + motivo corto), nunca aleatorio: repetir con el MISMO requestId y el mismo contenido no duplica (200 replayed: true); con otro contenido, 409 FDN-SOLICITUD-DISTINTA.\nFlujo: PRIMERO dryRun: true (valida forma, cuadre, fecha, período cerrado y catálogo; responde data.entry con id y number en null, sus líneas con el nombre de cada cuenta, y data.nextNumber = el número que probablemente tomará). Muéstraselo a la persona y solo con su aprobación repite SIN dryRun con el mismo requestId (201, data.entry.number).\nValores en texto decimal con máximo dos decimales ('150000.00'); nunca se redondea. La fecha no puede ser futura (422 FDN-COMPROBANTE-FECHA-FUTURA) ni caer en un período cerrado (409 FDN-PERIODO-CONGELADO). Una cuenta que no existe o no recibe movimientos: 422 FDN-CONTABILIDAD-CUENTA-NO-EXISTE (créala con create_accounting_account). Un comprobante no se edita: se anula (void_accounting_entry) y se crea otro con un requestId nuevo.\nbalances: de 1 a 499, cada uno una línea (cuenta, débito o crédito, tercero). Los anticipos de clientes van como crédito a 280505 CON el tercero (y los de proveedores como débito a 1330xx con el tercero): así se cruzan después con sus facturas o compras usando apply_opening_advance.\nConciliación: el saldo inicial de un extracto se cruza con movimientos anteriores al primer día del extracto o con el AP fechado ESE MISMO primer día (un extracto que empieza el 31-dic se cruza con el AP del 31-dic).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "dryRun": {
+            "description": "true = simular (recomendado primero)",
+            "type": "boolean"
+          },
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD: la fecha de los saldos iniciales"
+          },
+          "concept": {
+            "description": "Por defecto «Saldos iniciales»",
+            "type": "string"
+          },
+          "balances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string",
+                  "description": "Código de una cuenta que recibe movimientos (6 a 12 dígitos; list_accounting_accounts)"
+                },
+                "debit": {
+                  "description": "Débito ('150000.00'); débito O crédito, uno solo y mayor que cero",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "credit": {
+                  "description": "Crédito ('150000.00')",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "thirdParty": {
+                  "description": "NIT o cédula del tercero, solo dígitos y sin dígito de verificación",
+                  "type": "string"
+                },
+                "thirdPartyName": {
+                  "description": "Nombre del tercero (va con thirdParty)",
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "account"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Los saldos (1 a 499)"
+          }
+        },
+        "required": [
+          "requestId",
+          "date",
+          "balances"
+        ]
+      },
+      "group": "general"
     },
     {
       "name": "create_product",
@@ -5036,6 +5466,29 @@
       "group": "deals"
     },
     {
+      "name": "delete_deal_activity",
+      "description": "ELIMINA una actividad del timeline de un negocio (y su seguimiento espejo en la ficha del contacto, si lo tenía). Es IRREVERSIBLE. Confirma con el usuario antes de llamarlo. Requiere deals:write.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dealId": {
+            "type": "string",
+            "description": "Id del negocio"
+          },
+          "activityId": {
+            "type": "string",
+            "description": "Id de la actividad a eliminar"
+          }
+        },
+        "required": [
+          "dealId",
+          "activityId"
+        ]
+      },
+      "group": "deals"
+    },
+    {
       "name": "delete_deal_field",
       "description": "BORRA un campo personalizado de negocios Y TODOS los valores que ese campo tenga guardados en TODOS los negocios de la organización. Es IRREVERSIBLE: no hay papelera ni forma de recuperar los datos. Confirma con el usuario antes de llamarla. Devuelve cuántos valores se borraron (deletedValues). Requiere fields:write.",
       "inputSchema": {
@@ -5636,6 +6089,24 @@
       "group": "accounting"
     },
     {
+      "name": "get_accounting_entry",
+      "description": "Un comprobante contable con sus líneas (GET /api/accounting/entries/:id): cuenta y nombre, débito, crédito, tercero, naturaleza y efecto de cada línea, y el documento de origen. Requiere invoices:read Y purchases:read y el token de una persona propietaria o contadora.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "id del comprobante (list_accounting_entries)"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "group": "accounting"
+    },
+    {
       "name": "get_accounting_exogena_format",
       "description": "Borrador de UN formato de exógena de un año gravable (GET /api/accounting/taxes/exogena/{year}/formats/{format}). Requiere invoices:read Y purchases:read y el token de una persona propietaria o contadora. Solo lectura. Devuelve data.draft (columnas con los títulos del prevalidador, totales, valor total, errores y avisos) y data.rows paginadas (cada fila: concepto, tercero, valores en pesos enteros y sus avisos), con nextCursor para la página siguiente. Sirve para revisar con la contadora qué va a reportarse y qué tercero tiene datos incompletos. Los valores son un borrador: se corrigen en la web (Contabilidad → Impuestos → Información exógena).",
       "inputSchema": {
@@ -6157,7 +6628,7 @@
     },
     {
       "name": "get_deal",
-      "description": "Get a deal by ID.",
+      "description": "Get a deal by ID. Its activity timeline (calls, notes, next steps) is in list_deal_activities.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6268,8 +6739,44 @@
       "group": "templates"
     },
     {
+      "name": "get_email_campaign_preflight",
+      "description": "Antes de programar o enviar una campaña de correo: con la lista TAL COMO ESTÁ HOY dice a cuántos contactos les llegaría (willSend), cuántos quedan fuera y por qué (unsubscribed = se dieron de baja, rebotaron o marcaron spam; noEmail = sin correo; duplicateEmail = correo repetido en la lista), desde qué remitente sale (sender.from, replyTo, ownDomain = false si sale con el remitente de la plataforma porque el dominio no está autenticado), si lleva enlace de baja, qué {{variables}} usa y a cuántos les faltan, y avisos (warnings). ready=false trae el motivo (code/message): lista vacía, sin correos válidos, cupo del plan agotado, campaña más grande que el tope… Es la misma validación del envío real. Solo lectura. Requiere contacts:read.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id de la campaña."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "group": "campaigns"
+    },
+    {
+      "name": "get_email_campaign_stats",
+      "description": "Detalle y resultados de UNA campaña de correo masivo: estado, asunto, plantilla, lista, fecha programada y métricas por contactos únicos (sent = el proveedor lo aceptó; delivered; opened, aproximado porque algunos clientes precargan o bloquean imágenes; clicked; bounced; unsubscribed) con tasas en %, más los últimos 20 rebotes con correo y motivo para depurar la lista. Las métricas llegan por webhook: tardan minutos en subir después del envío. Solo lectura. Requiere contacts:read.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id de la campaña (de list_email_campaigns o create_email_campaign_draft)."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "group": "campaigns"
+    },
+    {
       "name": "get_email_template",
-      "description": "Devuelve una plantilla de correo completa: nombre, bloques del editor visual (emailJson) y el HTML final (emailHtml) que se envía. Úsalo antes de update_email_template para no perder bloques. Un id de otra organización o inexistente responde 404. No envía nada.",
+      "description": "Devuelve una plantilla de correo completa: nombre, bloques del editor visual (emailJson) y el HTML final (emailHtml) que se envía. Trae también attachments (libraryFileId y nombre de cada adjunto). Úsalo antes de update_email_template para no perder bloques ni adjuntos. Un id de otra organización o inexistente responde 404. No envía nada.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -6370,6 +6877,31 @@
       "group": "fragments"
     },
     {
+      "name": "get_historical_import_summary",
+      "description": "Resumen de lo importado de otro software, para cuadrarlo contra sus reportes (GET /api/import/historical/summary): ventas, compras y recibos con totales por año y por tercero (NIT).\nFiltros opcionales: software (ej. «Siigo»), batch (un lote), from y to (YYYY-MM-DD). Las ventas traen lo facturado y lo pagado; las compras, lo pendiente. Por tercero muestra hasta 500 (partiesCapped si hay más).\nSolo con un token del propietario o del contador (403 API_ROLE_NOT_ALLOWED si no) y con la facturación de la empresa en el servicio nuevo (409 FDN_NOT_ENABLED si no). Requiere invoices:read o purchases:read.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "software": {
+            "type": "string"
+          },
+          "batch": {
+            "type": "string"
+          },
+          "from": {
+            "description": "YYYY-MM-DD",
+            "type": "string"
+          },
+          "to": {
+            "description": "YYYY-MM-DD",
+            "type": "string"
+          }
+        }
+      },
+      "group": "general"
+    },
+    {
       "name": "get_import",
       "description": "Devuelve una importación del historial por id con sus conteos, avisos y las filas rechazadas (rejectedRows: número de fila, motivo y valores) para corregirlas y reimportarlas. Un id de otra organización o inexistente responde 404. Solo lectura.",
       "inputSchema": {
@@ -6378,7 +6910,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Id de la importación (importId de import_contacts o de list_imports)"
+            "description": "Id de la importación (importId de import_contacts / import_companies o de list_imports)"
           }
         },
         "required": [
@@ -6934,6 +7466,44 @@
       "group": "whatsapp"
     },
     {
+      "name": "import_companies",
+      "description": "Importa EMPRESAS EN LOTE (hasta 500 filas por llamada) con el mismo motor que el importador de Excel de empresas de la app. Cada fila es un objeto { clave: valor } con las claves de las propiedades de empresa de la organización (name, idType, idNumber, dv, phone, email, website, address, city, cityCode… — consulta las claves reales con list_company_properties) más 'owner' (correo del asesor dueño). Cada fila necesita al menos 'name' o 'idNumber'; sin ninguno se ignora (skippedEmptyRows). DEDUPE: busca cada fila contra las empresas existentes por idNumber (NIT, comparando solo dígitos) y luego por name (sin distinguir mayúsculas), y también fusiona filas repetidas dentro del mismo lote. Si la empresa YA EXISTE la ACTUALIZA: escribe los valores no vacíos de la fila (una celda vacía nunca borra un dato existente) y conserva lo demás; si no existe la crea. Una clave que no es propiedad de empresa de la organización RECHAZA esa fila (sale en rejectedRows, no se inventan propiedades). IDENTIFICACIÓN: idType se lleva al código DIAN (NIT = '31'); con idType NIT, un idNumber con guion ('900123456-8') se separa en idNumber y dv y, sin dv, se calcula. Lo que no se pueda normalizar queda como llegó y sale en warnings (no rechaza la fila). CIUDADES (catálogo DANE, modo estricto): 'cityCode' (código DANE de 5 dígitos, ej. 05001 = Medellín) es la fuente de verdad y deriva city/state/stateCode; si solo mandas 'city' debe ser un nombre inequívoco del catálogo (opcionalmente con 'state'). Una fila con ciudad ambigua, mal escrita o desconocida se RECHAZA y sale en rejectedRows con los candidatos (sin candidatos: busca el código con search_municipalities) — corrige con cityCode y reimporta. Respeta el límite de empresas del plan (las que no caben salen en skippedByPlan). NO crea ni enlaza contactos (para eso import_contacts con 'company' o link_contact_to_company). NO dispara automatizaciones ni eventos de 'empresa creada', NO envía mensajes ni correos. RECOMENDADO: llama primero con dryRun=true para ver cuántas crearía, actualizaría y rechazaría sin escribir nada, y confirma con el usuario antes de importar de verdad. La importación real queda en el historial (list_imports type=companies) y se puede deshacer con import_rollback.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "rows": {
+            "minItems": 1,
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              }
+            },
+            "description": "Filas a importar: [{ name, idType, idNumber, phone, email, website, cityCode, owner, ...otras claves de propiedades de empresa }]"
+          },
+          "dryRun": {
+            "description": "true = solo simula y devuelve el resumen (wouldCreate, wouldUpdate, rejectedRows) sin escribir nada",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rows"
+        ]
+      },
+      "group": "import-export"
+    },
+    {
       "name": "import_contacts",
       "description": "Importa contactos EN LOTE (hasta 500 filas por llamada) con el mismo motor que el importador de Excel de la app. Cada fila es un objeto { clave: valor } con las claves de las propiedades de contacto de la organización (firstName, lastName, email, mobile, phone, company, city… — consulta las claves reales con la configuración de propiedades de contacto) más 'owner' (correo del asesor dueño). DEDUPE: busca cada fila contra los contactos existentes por email (sin distinguir mayúsculas), luego mobile y luego phone (comparando los últimos 10 dígitos, con o sin indicativo), y también fusiona filas repetidas dentro del mismo lote. Si el contacto YA EXISTE lo ACTUALIZA: escribe los valores no vacíos de la fila (una celda vacía nunca borra un dato existente) y conserva lo demás; si no existe lo crea. Una clave que no es propiedad de contacto de la organización RECHAZA esa fila (sale en rejectedRows, no se inventan propiedades). CIUDADES (catálogo DANE, modo estricto): 'cityCode' (código DANE de 5 dígitos, ej. 05001 = Medellín) es la fuente de verdad y deriva city/state/stateCode; si solo mandas 'city' debe ser un nombre inequívoco del catálogo (opcionalmente con 'state' para desambiguar). Una fila con ciudad ambigua (ej. 'Rionegro': Antioquia 05615 o Santander 68615), mal escrita o desconocida se RECHAZA y sale en rejectedRows con los candidatos (sin candidatos = mal escrita o desconocida: busca el código con search_municipalities): corrige con cityCode y reimporta. stateCode siempre se deriva del cityCode. Nunca se asigna un 'mejor candidato'. Un contacto de otro país (country distinto de Colombia) guarda city como texto libre. 'company' enlaza la empresa por nombre; con createMissingCompanies=true crea las que falten. Respeta el límite de contactos del plan (los que no caben salen en skippedByPlan). NO dispara automatizaciones ni eventos de 'contacto creado', NO envía mensajes ni correos. RECOMENDADO: llama primero con dryRun=true para ver cuántos crearía, actualizaría y rechazaría sin escribir nada, y confirma con el usuario antes de importar de verdad. La importación real queda en el historial (list_imports) y se puede deshacer con import_rollback.",
       "inputSchema": {
@@ -6971,6 +7541,733 @@
         },
         "required": [
           "rows"
+        ]
+      },
+      "group": "import-export"
+    },
+    {
+      "name": "import_historical_invoices",
+      "description": "Importar facturas y notas HISTÓRICAS que la DIAN ya aceptó con OTRO software (Siigo, Alegra…), con su prefijo, número y CUFE originales (POST /api/invoices/import). Para migrar el historial de ventas de un cliente sin perder sus facturas.\nNO envía nada a la DIAN, NO manda correos, NO gasta documentos del plan ni el consecutivo de la empresa. Quedan como «Importada · <software>» en la lista de facturas y en la ficha del cliente, y cuentan en cartera si no están pagadas.\nSolo con la facturación de la empresa en el servicio nuevo (409 FDN_NOT_ENABLED si no) y solo con un token del propietario o del contador (403 API_ROLE_NOT_ALLOWED si no). Requiere invoices:write.\nHasta 100 documentos por llamada. Usa SIEMPRE primero dryRun: true (revisa sin guardar) y muestra el resumen a la persona; importa con dryRun: false solo cuando confirme. Es idempotente por número: repetir un documento ya importado responde exists, no lo duplica.\npostings: «skip» (por defecto) no lo contabiliza, porque sus asientos ya vienen con la contabilidad migrada; «post» genera los asientos como si fuera una venta propia (solo si la contabilidad NO se migró).\nVentas que NUNCA fueron electrónicas o que el otro software tiene SIN CUFE (p. ej. Siigo FV-3/FV-4 de 2020-2021): docType «VI», SIN cufe ni resolutionNumber. Quedan como venta no electrónica (documento interno de venta) con el prefijo y el número del otro software (el prefijo puede llevar guiones: prefix «FV-3-» + number 473 = FV-3-473), con sus abonos (paid/payments) y, con postings «skip», fuera de la contabilidad. No usar create_internal_invoice para historia: pierde el número y se contabiliza. El prefijo nunca puede ser el de la numeración interna propia (VT-): conflict INTERNAL_NUMBERING_PREFIX. Un VI ya importado con el mismo número, fecha y total responde exists.\nResponde data.summary (created, exists, conflict, invalid) y data.results (uno por ítem, con reason si no se creó: NUMBER_TAKEN, CUFE_TAKEN, NO_INVOICE…). El contacto y la empresa del CRM se vinculan solos por la identificación del cliente.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean",
+            "description": "true = revisar sin guardar; false = importar"
+          },
+          "software": {
+            "type": "string",
+            "description": "Nombre del software con el que se emitieron, ej. «Siigo»"
+          },
+          "postings": {
+            "description": "skip (por defecto) = no contabilizar",
+            "type": "string",
+            "enum": [
+              "skip",
+              "post"
+            ]
+          },
+          "items": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "docType": {
+                  "type": "string",
+                  "enum": [
+                    "91",
+                    "92",
+                    "01",
+                    "VI"
+                  ],
+                  "description": "01 = factura, 91 = nota crédito, 92 = nota débito (electrónicas, con CUFE); VI = venta no electrónica o sin CUFE"
+                },
+                "prefix": {
+                  "type": "string",
+                  "description": "01/91/92: prefijo tal como lo aceptó la DIAN (letras y números, puede ser vacío). VI: el del otro software, con guiones si los tenía (ej. «FV-3-»)"
+                },
+                "number": {
+                  "description": "Número sin prefijo",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "cufe": {
+                  "description": "CUFE/CUDE de 96 caracteres hexadecimales. Obligatorio en 01/91/92; NUNCA en VI",
+                  "type": "string"
+                },
+                "originalNumber": {
+                  "description": "El número como lo mostraba el otro software, si era distinto (ej. FV-1-1234)",
+                  "type": "string"
+                },
+                "resolutionNumber": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "Fecha de emisión YYYY-MM-DD (anterior a hoy)"
+                },
+                "time": {
+                  "description": "HH:MM:SS",
+                  "type": "string"
+                },
+                "customer": {
+                  "type": "object",
+                  "properties": {
+                    "idType": {
+                      "description": "Código DIAN: 13 = cédula, 31 = NIT",
+                      "type": "string"
+                    },
+                    "identification": {
+                      "description": "NIT o cédula sin DV",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "dv": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "address": {
+                      "type": "string"
+                    },
+                    "municipalityName": {
+                      "type": "string"
+                    },
+                    "stateName": {
+                      "type": "string"
+                    },
+                    "typeOrganizationId": {
+                      "description": "1 = persona jurídica, 2 = natural",
+                      "type": "string"
+                    },
+                    "typeRegimeId": {
+                      "type": "string"
+                    },
+                    "typeLiabilityIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "identification",
+                    "name"
+                  ]
+                },
+                "paymentForm": {
+                  "type": "object",
+                  "properties": {
+                    "formId": {
+                      "type": "string",
+                      "enum": [
+                        "1",
+                        "2"
+                      ],
+                      "description": "1 = contado, 2 = crédito"
+                    },
+                    "methodId": {
+                      "description": "Medio de pago DIAN, ej. 10 = efectivo, 42 = consignación",
+                      "type": "string"
+                    },
+                    "dueDate": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "formId"
+                  ]
+                },
+                "totals": {
+                  "type": "object",
+                  "properties": {
+                    "lineExtension": {
+                      "description": "Suma de las líneas sin impuestos",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "taxExclusive": {
+                      "description": "Base gravada",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "taxInclusive": {
+                      "description": "Total con impuestos",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "allowance": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "charge": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "payable": {
+                      "description": "Total a pagar (> 0); debe ser taxInclusive + charge − allowance",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "lineExtension",
+                    "taxExclusive",
+                    "taxInclusive",
+                    "payable"
+                  ]
+                },
+                "taxTotals": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "taxId": {
+                        "type": "string",
+                        "description": "Código DIAN del tributo: 01 = IVA, 04 = INC"
+                      },
+                      "percent": {
+                        "description": "Tarifa, ej. 19",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "taxable": {
+                        "description": "Base",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "amount": {
+                        "description": "Valor del impuesto",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "taxId",
+                      "taxable",
+                      "amount"
+                    ]
+                  }
+                },
+                "lines": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "unitPrice": {
+                        "description": "Precio unitario sin impuestos",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "lineExtension": {
+                        "description": "Total de la línea sin impuestos; las líneas deben sumar totals.lineExtension",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "discount": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "taxes": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "taxId": {
+                              "type": "string",
+                              "description": "Código DIAN del tributo: 01 = IVA, 04 = INC"
+                            },
+                            "percent": {
+                              "description": "Tarifa, ej. 19",
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            },
+                            "taxable": {
+                              "description": "Base",
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            },
+                            "amount": {
+                              "description": "Valor del impuesto",
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "taxId",
+                            "taxable",
+                            "amount"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "description",
+                      "quantity",
+                      "unitPrice",
+                      "lineExtension"
+                    ]
+                  },
+                  "description": "Si el otro software solo exporta el encabezado, una línea con el total sirve"
+                },
+                "billingReference": {
+                  "description": "Solo notas: la factura que afectan (debe estar importada o ser de esta empresa)",
+                  "type": "object",
+                  "properties": {
+                    "prefix": {
+                      "type": "string"
+                    },
+                    "number": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "cufe": {
+                      "type": "string"
+                    },
+                    "issueDate": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "prefix",
+                    "number"
+                  ]
+                },
+                "discrepancy": {
+                  "description": "Solo notas",
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "description"
+                  ]
+                },
+                "paid": {
+                  "description": "Solo facturas (01 o VI): true si ya se cobró completa",
+                  "type": "boolean"
+                },
+                "paidAt": {
+                  "description": "Fecha del cobro (YYYY-MM-DD), con paid",
+                  "type": "string"
+                },
+                "payments": {
+                  "description": "Solo facturas (01 o VI), en vez de paid: los abonos como los tenía el otro software",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "amount": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "paidAt": {
+                        "type": "string"
+                      },
+                      "method": {
+                        "type": "string"
+                      },
+                      "reference": {
+                        "type": "string"
+                      },
+                      "note": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "paidAt"
+                    ]
+                  }
+                },
+                "notes": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "docType",
+                "prefix",
+                "number",
+                "date",
+                "customer",
+                "paymentForm",
+                "totals",
+                "lines"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dryRun",
+          "software",
+          "items"
+        ]
+      },
+      "group": "import-export"
+    },
+    {
+      "name": "import_historical_purchases",
+      "description": "Importar en lote las COMPRAS históricas de otro software (Siigo, Alegra…) con el número, prefijo, fecha y NIT del proveedor originales (POST /api/purchases/import). Para migrar una empresa sin crear compras una por una.\nNo contabiliza por defecto (postings «skip»): sus asientos ya vienen en los saldos iniciales. «post» las contabiliza como una compra propia (solo si la contabilidad NO se migró). NO mueve inventario ni aplica retenciones.\nSolo con un token del propietario o del contador (403 API_ROLE_NOT_ALLOWED si no) y con la facturación de la empresa en el servicio nuevo (409 FDN_NOT_ENABLED si no). Requiere purchases:write.\nHasta 200 compras por llamada. Usa SIEMPRE primero dryRun: true y muestra el resumen a la persona; importa con dryRun: false solo cuando confirme.\nIdempotente: la misma compra (software + NIT + número) otra vez responde exists. Si la empresa ya tiene esa compra cargada a mano con ese proveedor y número, responde conflict DUPLICATE y no la crea.\npaid: true la deja pagada (estado completed, sin egreso); sin paid queda por pagar y sale en cuentas por pagar. Pagos parciales no se importan: déjala por pagar y registra el saldo con un egreso, o márcala pagada.\nResponde data.batch (guárdalo: sirve para deshacer con rollback_historical_import), data.summary (created, exists, conflict, invalid), data.totals y data.results (uno por ítem, con reasons si no se creó). El contacto y la empresa del proveedor en el CRM se vinculan solos por el NIT.\nANTES de importar historia en una empresa con contabilidad: pide que fijen la fecha de saldos iniciales en la web (Ajustes → Contabilidad), por ejemplo 31-dic del año anterior. Lo fechado hasta ese día nunca se contabiliza; sin ella, una compra con postings «post» o un recibo sobre una venta contabilizada descuadran los saldos iniciales ya cargados.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean",
+            "description": "true = revisar sin guardar; false = importar"
+          },
+          "software": {
+            "type": "string",
+            "description": "Nombre del software de origen, ej. «Siigo»"
+          },
+          "postings": {
+            "description": "skip (por defecto) = no contabilizar",
+            "type": "string",
+            "enum": [
+              "skip",
+              "post"
+            ]
+          },
+          "items": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "description": "invoice (por defecto) = factura del proveedor; supportDocument = documento soporte; other = otro soporte; noDocument = gasto sin documento",
+                  "type": "string",
+                  "enum": [
+                    "invoice",
+                    "supportDocument",
+                    "other",
+                    "noDocument"
+                  ]
+                },
+                "prefix": {
+                  "description": "Prefijo del documento del proveedor (letras, números, punto o guion)",
+                  "type": "string"
+                },
+                "number": {
+                  "description": "Número del documento del proveedor, sin prefijo",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "originalNumber": {
+                  "description": "Como lo mostraba el otro software, ej. «FC-1-204»",
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "Fecha del documento YYYY-MM-DD"
+                },
+                "dueDate": {
+                  "description": "Vencimiento YYYY-MM-DD",
+                  "type": "string"
+                },
+                "supplier": {
+                  "type": "object",
+                  "properties": {
+                    "identification": {
+                      "description": "NIT o cédula sin DV",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "dv": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "identification",
+                    "name"
+                  ]
+                },
+                "total": {
+                  "description": "Total CON impuestos (> 0); nunca se recalcula",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "tax": {
+                  "description": "IVA del documento (0 si no hay)",
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "items": {
+                  "description": "Opcional: sin renglones se guarda uno con el total",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "unitPrice": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "tax": {
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "total": {
+                        "description": "Total del renglón CON su IVA; los renglones deben sumar el total y el IVA",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "quantity",
+                      "unitPrice",
+                      "total"
+                    ]
+                  }
+                },
+                "description": {
+                  "type": "string"
+                },
+                "paymentMethod": {
+                  "type": "string"
+                },
+                "conceptId": {
+                  "description": "Concepto de gasto (list_expense_concepts), para la cuenta del gasto si se contabiliza",
+                  "type": "string"
+                },
+                "paid": {
+                  "description": "true si ya estaba pagada completa en el otro software",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "number",
+                "date",
+                "supplier",
+                "total"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dryRun",
+          "software",
+          "items"
+        ]
+      },
+      "group": "import-export"
+    },
+    {
+      "name": "import_historical_receipts",
+      "description": "Importar en lote los RECIBOS DE CAJA históricos de otro software como abonos a las ventas ya importadas (POST /api/invoices/import/receipts). Conserva el número del recibo del otro software (ej. «RC-1-345»); NO crea comprobantes RC ni asientos.\nCada recibo abona a una o varias ventas del MISMO cliente, cada una por docType (01 = factura electrónica, VI = venta no electrónica importada), prefix y number. Importa primero las ventas con import_historical_invoices.\nSolo con un token del propietario o del contador (403 API_ROLE_NOT_ALLOWED si no) y con la facturación de la empresa en el servicio nuevo (409 FDN_NOT_ENABLED si no). Requiere invoices:write.\nCon contabilidad encendida solo se aceptan abonos que los libros no contabilizarían: a ventas importadas con postings «skip», o con fecha hasta los saldos iniciales. Lo demás responde invalid date:se_contabilizaria: regístralo con create_receipt.\nHasta 200 recibos por llamada; cada recibo es todo o nada (NO_SALE, PARTY_MISMATCH = otro cliente, ANTES_DE_LA_VENTA, MAS_QUE_EL_SALDO). Usa SIEMPRE primero dryRun: true. Idempotente por software + número de recibo (exists).\nResponde data.batch (para rollback_historical_import), data.summary, data.total y data.results con el saldo antes y después de cada venta.\nANTES de importar historia en una empresa con contabilidad: pide que fijen la fecha de saldos iniciales en la web (Ajustes → Contabilidad), por ejemplo 31-dic del año anterior. Lo fechado hasta ese día nunca se contabiliza; sin ella, una compra con postings «post» o un recibo sobre una venta contabilizada descuadran los saldos iniciales ya cargados.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean",
+            "description": "true = revisar sin guardar; false = importar"
+          },
+          "software": {
+            "type": "string",
+            "description": "Nombre del software de origen, ej. «Siigo»"
+          },
+          "items": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "receipt": {
+                  "type": "string",
+                  "description": "Número del recibo en el otro software, ej. «RC-1-345»"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "Fecha del recibo YYYY-MM-DD"
+                },
+                "party": {
+                  "type": "object",
+                  "properties": {
+                    "identification": {
+                      "description": "NIT o cédula del cliente",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "identification"
+                  ]
+                },
+                "method": {
+                  "description": "Medio de pago como lo decía el otro software",
+                  "type": "string"
+                },
+                "reference": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "applications": {
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "docType": {
+                        "description": "01 (por defecto) = factura electrónica; VI = venta no electrónica",
+                        "type": "string",
+                        "enum": [
+                          "01",
+                          "VI"
+                        ]
+                      },
+                      "prefix": {
+                        "type": "string",
+                        "description": "Prefijo de la venta (el de Siigo, puede llevar guiones en una VI)"
+                      },
+                      "number": {
+                        "description": "Número de la venta, solo dígitos",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      },
+                      "amount": {
+                        "description": "Valor abonado a esa venta (> 0)",
+                        "type": [
+                          "string",
+                          "number"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "prefix",
+                      "number",
+                      "amount"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "receipt",
+                "date",
+                "party",
+                "applications"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dryRun",
+          "software",
+          "items"
         ]
       },
       "group": "import-export"
@@ -7043,8 +8340,51 @@
       "group": "accounting"
     },
     {
+      "name": "list_accounting_entries",
+      "description": "Comprobantes contables (manuales y automáticos), más recientes primero (GET /api/accounting/entries). Requiere invoices:read Y purchases:read y el token de una persona propietaria o contadora. Filtros: from/to (YYYY-MM-DD), type (CC comprobante contable, AP apertura, FV, RC, CE, NC, ND, VI, TR, CI…), account (prefijo: 1305 trae 130505), thirdParty, q (número, concepto o documento de origen), includeVoided. Cada fila: id, voucherType, number, date, concept, manual, totals, thirdParty, voided. Paginación: nextCursor → cursor. Sirve para encontrar el id de un CC o un AP (p. ej. antes de anularlo o de cruzar un anticipo de saldos iniciales con apply_opening_advance).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "type": {
+            "description": "Tipo de comprobante, ej. CC, AP",
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "thirdParty": {
+            "description": "NIT o cédula, sin dígito de verificación",
+            "type": "string"
+          },
+          "q": {
+            "type": "string"
+          },
+          "includeVoided": {
+            "type": "boolean"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "description": "1 a 200; por defecto 50",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "group": "accounting"
+    },
+    {
       "name": "list_activities",
-      "description": "Lista los SEGUIMIENTOS (actividades) de contactos y empresas: llamadas, reuniones, correos, notas y WhatsApp registrados en la ficha, con su fecha, estado (incomplete = pendiente, complete = hecho), recordatorio y asesor. Filtra por contacto, empresa, asesor, estado, tipo o rango de fechas (sobre 'date'). Más recientes primero, paginado. NO lista las actividades del timeline de un NEGOCIO (esas son de list_deals/get_deal) ni las citas del calendario (list_calendar_events).",
+      "description": "Lista los SEGUIMIENTOS (actividades) de contactos y empresas: llamadas, reuniones, correos, notas y WhatsApp registrados en la ficha, con su fecha, estado (incomplete = pendiente, complete = hecho), recordatorio y asesor. Filtra por contacto, empresa, asesor, estado, tipo o rango de fechas (sobre 'date'). Más recientes primero, paginado. NO lista las actividades del timeline de un NEGOCIO (esas son de list_deal_activities) ni las citas del calendario (list_calendar_events).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -7770,6 +9110,15 @@
               "string"
             ]
           },
+          "hidden": {
+            "description": "Chats ocultos de la bandeja: 'exclude' los deja fuera (lo que ve el equipo en la web y la app), 'only' trae solo los ocultos, 'all' (default) trae todo. Cada conversación oculta viene con hidden: true.",
+            "type": "string",
+            "enum": [
+              "exclude",
+              "only",
+              "all"
+            ]
+          },
           "source": {
             "type": "string",
             "enum": [
@@ -7887,6 +9236,24 @@
         "properties": {}
       },
       "group": "conversations"
+    },
+    {
+      "name": "list_deal_activities",
+      "description": "Lista las ACTIVIDADES del timeline de un NEGOCIO (deal): llamadas, mensajes, reuniones, visitas, correos, WhatsApp y notas registradas en el detalle del negocio, con quién las registró, recordatorio (reminder, reminderActive) y si el próximo paso ya se hizo (completedAt). Más recientes primero. Para los seguimientos de la ficha de un contacto o empresa usa list_activities. Requiere deals:read.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dealId": {
+            "type": "string",
+            "description": "Id del negocio (de list_deals/get_deal)"
+          }
+        },
+        "required": [
+          "dealId"
+        ]
+      },
+      "group": "deals"
     },
     {
       "name": "list_deal_checklists",
@@ -8240,6 +9607,29 @@
         }
       },
       "group": "templates"
+    },
+    {
+      "name": "list_email_campaigns",
+      "description": "Lista las campañas de CORREO masivo de la organización (las de /mass-email), más recientes primero, con su estado (draft, scheduled, sending, sent, cancelled), fecha programada en hora de Colombia, plantilla, lista y métricas por contactos únicos: sent, delivered, opened, clicked, bounced, unsubscribed y sus tasas (%). Solo lectura. Para las campañas de WhatsApp usa list_whatsapp_campaigns. Requiere contacts:read.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "page": {
+            "description": "Página (desde 1).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "description": "Resultados por página (default 20, máx 100).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "group": "campaigns"
     },
     {
       "name": "list_email_templates",
@@ -8643,6 +10033,28 @@
         }
       },
       "group": "purchases"
+    },
+    {
+      "name": "list_opening_advances",
+      "description": "Anticipos que vienen en los SALDOS INICIALES (comprobantes de apertura AP) y lo que le queda a cada uno (GET /api/treasury/opening-advances). Requiere invoices:read o purchases:read. Por cada AP en firme y cada tercero: { entryId, number, date, kind: 'RC' (anticipo de cliente, crédito a 2805xx) | 'CE' (anticipo a proveedor, débito a 1330xx), party { id, name }, account, total, applied, available, uses[] }. Filtros: party (NIT) y kind. Sirve para saber qué cruzar con apply_opening_advance.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "party": {
+            "description": "NIT o cédula del tercero, sin dígito de verificación",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "RC",
+              "CE"
+            ]
+          }
+        }
+      },
+      "group": "general"
     },
     {
       "name": "list_payables",
@@ -10079,6 +11491,38 @@
       "group": "purchases"
     },
     {
+      "name": "reopen_reconciliation",
+      "description": "Reabrir una conciliación cerrada (POST /api/treasury/reconciliations/:id/reopen) para volver a cruzar o deshacer líneas (p. ej. después de anular un comprobante que estaba cruzado). Requiere invoices:write Y purchases:write y el token de una persona PROPIETARIA o CONTADORA. Con la aprobación de la persona. rev = el de la última lectura; reason (3 a 300) queda en el rastro.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "id de la conciliación"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "rev de la última lectura"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300,
+            "description": "Por qué se reabre"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "reason"
+        ]
+      },
+      "group": "invoices"
+    },
+    {
       "name": "reorder_conversation_stages",
       "description": "Reordena las etapas de un pipeline de conversaciones: stageIds debe traer TODAS las etapas del pipeline, sin repetir, en el orden nuevo (la posición en el arreglo pasa a ser su order). No crea ni borra etapas ni mueve conversaciones. Requiere pipelines:write.",
       "inputSchema": {
@@ -10132,6 +11576,29 @@
       "group": "pipelines"
     },
     {
+      "name": "rollback_historical_import",
+      "description": "Deshacer UN lote de importación histórica de compras o recibos (POST /api/import/historical/rollback) con el batch que devolvió import_historical_purchases o import_historical_receipts. Para corregir una carga equivocada y volver a importar.\nLas compras del lote se eliminan (quedan en la auditoría) y los abonos de sus recibos se quitan, con lo que el saldo de cada venta vuelve a como estaba. Una compra que ya tiene pagos o notas no se toca (CON_PAGOS, CON_NOTAS).\nLas VENTAS (import_historical_invoices) NO se deshacen: un número de factura nunca se reutiliza. Para una venta no electrónica (VI) equivocada usa void_internal_invoice.\nSolo con un token del PROPIETARIO (el contador no revierte importaciones por la API) y con la facturación en el servicio nuevo. Requiere invoices:write o purchases:write.\nUsa SIEMPRE primero dryRun: true y muestra qué se desharía; ejecuta con dryRun: false solo con la confirmación de la persona. Repetirlo no hace nada (idempotente).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "batch": {
+            "type": "string",
+            "description": "El batch de la importación a deshacer"
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "true = ver qué se desharía; false = deshacer"
+          }
+        },
+        "required": [
+          "batch",
+          "dryRun"
+        ]
+      },
+      "group": "general"
+    },
+    {
       "name": "schedule_campaign",
       "description": "PROGRAMA el envío de una campaña masiva de WhatsApp para una fecha y hora futuras: la deja en estado 'en_curso' con esa startDate y el cron del servidor la envía solo en el primer minuto después de esa hora (sin intervención humana). Antes de programar corre el mismo preflight del envío y se niega (409) si la plantilla no existe o no está APPROVED en la WABA de la línea de la campaña (TEMPLATE_NOT_APPROVED), si ningún contacto de la lista la recibiría (NO_RECIPIENTS) o si la campaña ya salió / está saliendo (CAMPAIGN_ALREADY_SENT / CAMPAIGN_RUNNING). La fecha: ISO 8601 con zona ('2026-11-04T14:30:00-05:00') o SIN zona ('2026-11-04T14:30'), que se interpreta como hora de Colombia (America/Bogota), nunca como UTC; debe ser futura (400 PAST_DATE) y a menos de un año; solo fecha sin hora es inválida. Responde a cuántos contactos les va a llegar (willSend) y cuántos quedan fuera. Reprogramar una campaña ya programada solo mueve la fecha. NO envía nada en el momento: para enviar YA, una persona usa 'Enviar ahora' en la app. Requiere automations:write.",
       "inputSchema": {
@@ -10151,6 +11618,32 @@
         "required": [
           "id",
           "startDate"
+        ]
+      },
+      "group": "campaigns"
+    },
+    {
+      "name": "schedule_email_campaign",
+      "description": "Programa o envía YA una campaña de correo masivo. Con startDate (futura, ISO 8601 con zona o 'YYYY-MM-DDTHH:mm' en hora de Colombia) sale sola a esa hora; con sendNow=true sale en el próximo minuto. Sale por el envío masivo de la plataforma (el mismo de /mass-email: Amazon SES o Brevo, con el remitente y el dominio autenticado de la organización), NO por el buzón SMTP del usuario: un correo por contacto, con su enlace de baja, sin los desuscritos ni los rebotes, y con aperturas, clics y bajas medidas por campaña. Antes corre el mismo preflight del envío y se niega (409 con el motivo) si no le llegaría a nadie, si excede el cupo del plan o el tope por campaña, o si la campaña ya salió. Responde a cuántos les va a llegar (willSend), el remitente y los avisos. Envía correos REALES a toda la lista: confirma con el usuario la lista, el asunto y la hora antes de llamarla. Mientras la fecha no llegue se puede deshacer con unschedule_email_campaign. Requiere email:send.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id de la campaña (de create_email_campaign_draft o list_email_campaigns)."
+          },
+          "startDate": {
+            "description": "Cuándo sale: '2026-12-16T09:00' (hora de Colombia) o ISO 8601 con zona. Futura y a menos de un año. No la mandes con sendNow.",
+            "type": "string"
+          },
+          "sendNow": {
+            "description": "true = enviar ya (sale en el próximo minuto).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
         ]
       },
       "group": "campaigns"
@@ -10182,6 +11675,15 @@
         "properties": {
           "q": {
             "type": "string"
+          },
+          "hidden": {
+            "description": "Chats ocultos de la bandeja: 'exclude' los deja fuera (lo que ve el equipo en la web y la app), 'only' trae solo los ocultos, 'all' (default) trae todo. Cada conversación oculta viene con hidden: true.",
+            "type": "string",
+            "enum": [
+              "exclude",
+              "only",
+              "all"
+            ]
           },
           "lineId": {
             "description": "ObjectId de una línea de WhatsApp de la organización (ver list_whatsapp_lines): solo conversaciones de esa línea. Una línea de otra org o inexistente responde 400.",
@@ -10328,7 +11830,7 @@
     },
     {
       "name": "send_email",
-      "description": "Enviar un correo por SMTP del usuario (mismo envío que la app web). Solo texto/HTML, sin adjuntos. Requiere que el usuario tenga SMTP configurado. Registra una actividad 'Correo' en los contactos cuyo email coincida con los destinatarios. Si un destinatario está desuscrito del email marketing, el resultado incluye un campo 'warning' (el envío 1:1 no se bloquea) — tenlo en cuenta antes de enviar contenido comercial.",
+      "description": "Enviar UN correo 1:1 (responder a un cliente, mandar una propuesta o un seguimiento) desde el buzón SMTP del usuario, en texto o HTML, con adjuntos opcionales. NO la uses para mandar el mismo mensaje a varios contactos (prospección, boletines, invitaciones, promociones) ni la llames en bucle contacto por contacto: para eso crea una campaña de correo con create_email_campaign_draft + schedule_email_campaign, que sale por el envío masivo con el dominio autenticado, enlace de baja y métricas. Muchos correos seguidos desde el buzón personal caen en spam y pueden bloquear la cuenta; si detecta un envío masivo, la respuesta trae bulkSendingWarning: detente y crea la campaña. Requiere que el usuario tenga SMTP configurado. Registra una actividad 'Correo' en los contactos cuyo email coincida con los destinatarios. Si un destinatario está desuscrito del email marketing, el resultado incluye un campo 'warning' (el envío 1:1 no se bloquea) — tenlo en cuenta antes de enviar contenido comercial. Para mandar una plantilla de correo guardada usa send_email_template. ADJUNTOS (attachments, opcional, máx 5, 20 MB en total): cada uno es { libraryFileId } (un archivo de la Biblioteca, hasta 10 MB) o { fileBase64, filename, mimeType } (hasta 3 MB; la llamada entera no puede pasar de ~5 MB, así que en base64 caben ~3,5 MB sumando todo). Tipos: PDF, Word, Excel, PowerPoint, JPG/PNG/GIF/WEBP, TXT, CSV y ZIP; el contenido debe coincidir con el tipo. NO se aceptan URLs: para un archivo que solo tiene URL, súbelo primero a la Biblioteca. Si un adjunto falla, NO se envía nada (400/404/413/415 con el motivo).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10368,12 +11870,122 @@
               "html",
               "text"
             ]
+          },
+          "attachments": {
+            "description": "Adjuntos (máx 5). Ver la descripción de la herramienta.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "libraryFileId": {
+                  "description": "Id de un archivo de la Biblioteca (list_library_files). Se lee del almacenamiento de FusionCRM, hasta 10 MB.",
+                  "type": "string"
+                },
+                "fileBase64": {
+                  "description": "Contenido del archivo en base64 (acepta el prefijo data:<mime>;base64,). Máximo 3 MB por archivo.",
+                  "type": "string"
+                },
+                "filename": {
+                  "description": "Con fileBase64: nombre con extensión, p. ej. propuesta.pdf.",
+                  "type": "string"
+                },
+                "mimeType": {
+                  "description": "Con fileBase64: tipo real, p. ej. application/pdf o image/png.",
+                  "type": "string"
+                }
+              },
+              "description": "Un adjunto: libraryFileId, O fileBase64 + filename + mimeType."
+            }
           }
         },
         "required": [
           "to",
           "subject",
           "content"
+        ]
+      },
+      "group": "email"
+    },
+    {
+      "name": "send_email_template",
+      "description": "Enviar una plantilla de correo guardada (list_email_templates) a UN destinatario (correo 1:1) por el SMTP del usuario, con sus adjuntos. NO la uses para mandar la plantilla a muchos contactos ni la llames en bucle: para eso crea una campaña de correo con create_email_campaign_draft (con emailTemplateId) + schedule_email_campaign, que sale por el envío masivo con el dominio autenticado, enlace de baja y métricas, y también reemplaza las variables por contacto. Si detecta un envío masivo, la respuesta trae bulkSendingWarning. Reemplaza las variables {{clave}} de la plantilla y del asunto: primero con `variables`, luego con las propiedades del contacto destinatario (firstName, lastName, email, companyName, propiedades personalizadas…; el contacto sale de contactId o, con UN solo destinatario, de su correo), y {{unsubscribe_url}} con su enlace de baja. Si queda una variable sin valor NO se envía (400 MISSING_TEMPLATE_VARIABLES con la lista): pásala en `variables`. Los adjuntos guardados en la plantilla se envían siempre; `attachments` agrega otros solo a este envío (el máximo de 5 cuenta los dos). Mismas reglas que send_email: SMTP configurado, actividad 'Correo' en el contacto, aviso si está desuscrito. Requiere permisos email:send y templates:read. ADJUNTOS (attachments, opcional, máx 5, 20 MB en total): cada uno es { libraryFileId } (un archivo de la Biblioteca, hasta 10 MB) o { fileBase64, filename, mimeType } (hasta 3 MB; la llamada entera no puede pasar de ~5 MB, así que en base64 caben ~3,5 MB sumando todo). Tipos: PDF, Word, Excel, PowerPoint, JPG/PNG/GIF/WEBP, TXT, CSV y ZIP; el contenido debe coincidir con el tipo. NO se aceptan URLs: para un archivo que solo tiene URL, súbelo primero a la Biblioteca. Si un adjunto falla, NO se envía nada (400/404/413/415 con el motivo).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "templateId": {
+            "type": "string",
+            "description": "Id de la plantilla de correo (list_email_templates)."
+          },
+          "to": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Destinatarios (emails)."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Asunto del correo (las plantillas no guardan asunto). Admite variables {{clave}}."
+          },
+          "contactId": {
+            "description": "Contacto del que salen las variables. Sin él, se busca por el correo si hay un solo destinatario.",
+            "type": "string"
+          },
+          "variables": {
+            "description": "Valores para las variables, p. ej. { \"firstName\": \"Laura\", \"fecha\": \"15 de diciembre\" }. Ganan sobre los del contacto.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bcc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attachments": {
+            "description": "Adjuntos extra solo para este envío.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "libraryFileId": {
+                  "description": "Id de un archivo de la Biblioteca (list_library_files). Se lee del almacenamiento de FusionCRM, hasta 10 MB.",
+                  "type": "string"
+                },
+                "fileBase64": {
+                  "description": "Contenido del archivo en base64 (acepta el prefijo data:<mime>;base64,). Máximo 3 MB por archivo.",
+                  "type": "string"
+                },
+                "filename": {
+                  "description": "Con fileBase64: nombre con extensión, p. ej. propuesta.pdf.",
+                  "type": "string"
+                },
+                "mimeType": {
+                  "description": "Con fileBase64: tipo real, p. ej. application/pdf o image/png.",
+                  "type": "string"
+                }
+              },
+              "description": "Un adjunto: libraryFileId, O fileBase64 + filename + mimeType."
+            }
+          }
+        },
+        "required": [
+          "templateId",
+          "to",
+          "subject"
         ]
       },
       "group": "email"
@@ -10765,6 +12377,24 @@
       "group": "campaigns"
     },
     {
+      "name": "unschedule_email_campaign",
+      "description": "Quita la programación de una campaña de correo masivo que todavía no ha salido: vuelve a borrador. Si su fecha ya llegó (está saliendo) o ya salió responde 409 y no cambia nada: un envío en curso no se detiene desde aquí. Requiere email:send.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id de la campaña programada."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "group": "campaigns"
+    },
+    {
       "name": "update_activity",
       "description": "Edita un seguimiento; parcial: solo cambia lo que envíes. status 'complete' lo marca hecho (y cierra el próximo paso del negocio ligado, si lo hay); 'incomplete' lo reabre. reminder null quita el recordatorio; cambiarlo re-arma el aviso. contactId/companyId/advisorId null desvincula (siempre debe quedar contacto o empresa). Requiere activities:write.",
       "inputSchema": {
@@ -11031,6 +12661,13 @@
                 "key",
                 "label"
               ]
+            }
+          },
+          "allowedStageIds": {
+            "description": "Ids de las etapas a las que el agente puede mover la conversación (move_conversation_stage). Lista vacía = cualquiera. Reemplaza la lista completa",
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },
@@ -11853,6 +13490,10 @@
                 "value"
               ]
             }
+          },
+          "hidden": {
+            "description": "true oculta el chat de la bandeja (web y app) para toda la organización; false lo vuelve a mostrar. Un chat oculto reaparece solo cuando el cliente escribe.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -12045,6 +13686,57 @@
           "id"
         ],
         "additionalProperties": {}
+      },
+      "group": "deals"
+    },
+    {
+      "name": "update_deal_activity",
+      "description": "Edita una actividad del timeline de un negocio; parcial: solo cambia lo que envíes. reminder null quita el recordatorio; cambiarlo lo re-arma y vuelve a dejar el paso pendiente. completed true marca el próximo paso como hecho (solo si tiene recordatorio; también cierra el seguimiento espejo del contacto); false lo reabre. Requiere deals:write.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "dealId": {
+            "type": "string",
+            "description": "Id del negocio"
+          },
+          "activityId": {
+            "type": "string",
+            "description": "Id de la actividad (de list_deal_activities)"
+          },
+          "activityType": {
+            "type": "string",
+            "enum": [
+              "llamada",
+              "mensaje",
+              "reunion",
+              "visita",
+              "correo",
+              "whatsapp",
+              "nota"
+            ]
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "reminder": {
+            "description": "Fecha-hora ISO 8601, o null para quitarlo",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "completed": {
+            "description": "true = próximo paso hecho; false = reabrirlo",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dealId",
+          "activityId"
+        ]
       },
       "group": "deals"
     },
@@ -12407,8 +14099,69 @@
       "group": "deals"
     },
     {
+      "name": "update_email_campaign_draft",
+      "description": "Edita una campaña de correo masivo que todavía no ha salido: nombre, asunto, texto de vista previa, descripción, plantilla (emailTemplateId) o lista (contactListId). Una campaña programada con fecha futura sigue programada. Si ya salió o su fecha ya llegó responde 409 y no cambia nada. Para cambiar el HTML, edita la plantilla con update_email_template. NO envía. Requiere email:send.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id de la campaña."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "subject": {
+            "description": "Nuevo asunto (admite {{variables}}).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "previewText": {
+            "description": "Nuevo texto de vista previa; null lo borra.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "description": "Nueva descripción; null la borra.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "emailTemplateId": {
+            "description": "Otra plantilla de la organización.",
+            "type": "string"
+          },
+          "contactListId": {
+            "description": "Otra lista de la organización.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "group": "campaigns"
+    },
+    {
       "name": "update_email_template",
-      "description": "Edita una plantilla de correo existente. Solo cambia lo que mandes: name, saved, y el contenido con emailJson (preferido; regenera el HTML y emailHtml se ignora) o emailHtml (se sanitiza y deja emailJson vacío, así que el editor visual ya no podrá editarla por bloques). emailJson REEMPLAZA todos los bloques: lee primero la plantilla con get_email_template. No envía correos. Las campañas o automatizaciones que usan esta plantilla enviarán la versión nueva.",
+      "description": "Edita una plantilla de correo existente. Solo cambia lo que mandes: name, saved, y el contenido con emailJson (preferido; regenera el HTML y emailHtml se ignora) o emailHtml (se sanitiza y deja emailJson vacío, así que el editor visual ya no podrá editarla por bloques). emailJson REEMPLAZA todos los bloques: lee primero la plantilla con get_email_template. No envía correos. Las campañas o automatizaciones que usan esta plantilla enviarán la versión nueva. attachments (opcional) REEMPLAZA la lista de adjuntos: mismas formas que en create_email_template; para conservar uno, repítelo con su libraryFileId.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -12443,6 +14196,39 @@
           "saved": {
             "description": "true = en la galería de guardadas; false = borrador.",
             "type": "boolean"
+          },
+          "attachments": {
+            "description": "REEMPLAZA la lista de adjuntos: para conservar los que ya tiene, inclúyelos con su libraryFileId (get_email_template los trae). [] o null = quitar todos. Omitido = no tocar.",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "libraryFileId": {
+                      "description": "Id de un archivo de la Biblioteca (list_library_files) o de un adjunto que la plantilla ya tiene.",
+                      "type": "string"
+                    },
+                    "fileBase64": {
+                      "description": "Archivo nuevo en base64 (máx 3 MB). Se guarda en la Biblioteca.",
+                      "type": "string"
+                    },
+                    "filename": {
+                      "description": "Con fileBase64: nombre con extensión, p. ej. catalogo.pdf.",
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "description": "Con fileBase64: tipo real, p. ej. application/pdf.",
+                      "type": "string"
+                    }
+                  },
+                  "description": "libraryFileId, O fileBase64 + filename + mimeType."
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -14156,6 +15942,34 @@
       "group": "automations"
     },
     {
+      "name": "void_accounting_entry",
+      "description": "Anular un comprobante MANUAL (CC o AP) (POST /api/accounting/entries/:id/void). Requiere invoices:write Y purchases:write y el token de una persona propietaria o contadora. SIEMPRE con la aprobación expresa de la persona.\nFlujo: PRIMERO dryRun: true (hace todas las comprobaciones y responde data.entry, el comprobante que se anularía, sin anularlo); con la aprobación, repite sin dryRun. reason (3 a 300) queda escrito en el comprobante. Conserva su número y sale de todos los libros; repetir responde already: true.\nNo se anula: un comprobante automático (409 FDN-COMPROBANTE-AUTOMATICO: se corrige su documento), uno de un período cerrado (409 FDN-PERIODO-CONGELADO), el cierre de un año (409 FDN-COMPROBANTE-DE-CIERRE) ni un AP con anticipos cruzados en firme (409 FDN-APERTURA-CON-CRUCES, con native.crossings: anula primero esos cruces con void_treasury_voucher). Si el comprobante estaba cruzado con un extracto, ese cruce queda roto: revisa la conciliación.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "id del comprobante (list_accounting_entries)"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          },
+          "dryRun": {
+            "description": "true = solo mostrar qué se anularía",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "reason"
+        ]
+      },
+      "group": "accounting"
+    },
+    {
       "name": "void_internal_invoice",
       "description": "Anular un documento interno de venta (POST /api/invoices/internal/:id/void). Solo aplica a documentos internos (NO a facturas electrónicas: esas se anulan con una nota crédito). No toca la DIAN. Requiere invoices:write.\nEs reversible solo creando otro documento. Responde el documento con estado cancelled; si ya estaba anulado, already: true. Pide la confirmación de la persona antes de anularlo.",
       "inputSchema": {
@@ -14178,8 +15992,26 @@
       "group": "invoices"
     },
     {
+      "name": "void_purchase",
+      "description": "Anular (cancelar) una compra por ID (PUT /api/purchases/:id con status canceled). Si estaba contabilizada, su asiento se quita. Sirve para una compra importada por error (o usa rollback_historical_import para todo su lote).\nUna compra con pagos registrados no se anula (409 FDN-COMPRA-CON-PAGOS): anula primero el egreso con void_treasury_voucher. Una orden de compra ya facturada responde 409. Requiere purchases:write.\nNo se puede deshacer desde aquí. Pide la confirmación de la persona antes de anularla.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id de la compra (list_purchases / get_purchase)"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "group": "purchases"
+    },
+    {
       "name": "void_treasury_voucher",
-      "description": "Anular un recibo de caja (RC) o un comprobante de egreso (CE) (POST /api/treasury/vouchers/:id/void). Requiere purchases:write para un egreso o invoices:write para un recibo, Y que el token sea de una persona PROPIETARIA o CONTADORA de la empresa: cualquier otro token responde 403 API_ROLE_NOT_ALLOWED (entonces la persona lo anula desde la web: Facturación → Cobros y pagos).\nEs una corrección contable, no un paso de rutina: SIEMPRE con la aprobación expresa de la persona para ESE comprobante. Flujo: PRIMERO dryRun: true (no anula nada ni gasta cupo): responde data.voucher (número, fecha, tercero, valor), data.willRevert (los abonos que se retirarían de cada compra o factura) y data.bankMatches (las líneas del extracto bancario con las que está cruzado). Muéstraselo a la persona y solo con su aprobación repite con dryRun: false (o sin dryRun). reason es obligatorio (3 a 300 caracteres) y queda escrito en el comprobante anulado.\nQué hace: quita cada abono de su compra o factura (el saldo vuelve), deja el comprobante en status voided y conserva su número (no se reutiliza). Una compra que queda sin pagos pasa a 'pending' (por pagar), también si antes del egreso estaba marcada «pagada» a mano: no vuelve a ese estado. No se deshace y NO existe editar un comprobante aplicado: para corregir, se anula y se crea otro con un requestId NUEVO.\nCRUCES CON EL EXTRACTO: si el comprobante estaba cruzado con una línea de un extracto (conciliación bancaria), anularlo DESHACE ese cruce (la línea vuelve a quedar pendiente). La respuesta lo dice SIEMPRE: data.bankMatches [{ reconciliationId, line, date, amount, description, closed }], data.bankMatchesNotice (el aviso para la persona) y data.redo [{ reconciliationId, line }]. Para REHACER sin perder la línea: registra el comprobante correcto con create_voucher_from_bank_line sobre esa misma reconciliationId y line (lo crea y deja la línea cruzada), o créalo con create_disbursement / create_receipt y cruza la línea con match_reconciliation_lines. Si el extracto está cerrado (closed: true), hay que reabrirlo en la web antes de volver a cruzar. data.bankMatchesComplete: false = no se pudo revisar todo: díselo a la persona y que revise la conciliación.\nPara qué sirve al conciliar: un egreso aplicado a la compra equivocada, o una compra que respondió 409 FDN-COMPRA-CON-PAGOS al registrar sus retenciones (se anula el egreso, se aplican las retenciones con apply_purchase_withholdings y se crea el egreso otra vez por el netPayable).\nRespuestas: 200 con data.voucher (status voided, voided.reason) y data.already: true si ya estaba anulado; 200 con data.dryRun: true en la simulación. 409 FDN-COMPROBANTE-EN-CURSO: todavía se está aplicando; espera y repite. 404 si el id no es de la empresa. Después verifica el saldo con get_purchase_payments o get_invoice_payments.\nNo anula transferencias entre cuentas ni toca conciliaciones cerradas: eso sigue siendo de la web.",
+      "description": "Anular un recibo de caja (RC) o un comprobante de egreso (CE) (POST /api/treasury/vouchers/:id/void). Requiere purchases:write para un egreso o invoices:write para un recibo, Y que el token sea de una persona PROPIETARIA o CONTADORA de la empresa: cualquier otro token responde 403 API_ROLE_NOT_ALLOWED (entonces la persona lo anula desde la web: Facturación → Cobros y pagos).\nEs una corrección contable, no un paso de rutina: SIEMPRE con la aprobación expresa de la persona para ESE comprobante. Flujo: PRIMERO dryRun: true (no anula nada ni gasta cupo): responde data.voucher (número, fecha, tercero, valor), data.willRevert (los abonos que se retirarían de cada compra o factura) y data.bankMatches (las líneas del extracto bancario con las que está cruzado). Muéstraselo a la persona y solo con su aprobación repite con dryRun: false (o sin dryRun). reason es obligatorio (3 a 300 caracteres) y queda escrito en el comprobante anulado.\nQué hace: quita cada abono de su compra o factura (el saldo vuelve), deja el comprobante en status voided y conserva su número (no se reutiliza). Una compra que queda sin pagos pasa a 'pending' (por pagar), también si antes del egreso estaba marcada «pagada» a mano: no vuelve a ese estado. No se deshace y NO existe editar un comprobante aplicado: para corregir, se anula y se crea otro con un requestId NUEVO.\nCRUCES CON EL EXTRACTO: si el comprobante estaba cruzado con una línea de un extracto (conciliación bancaria), anularlo DESHACE ese cruce (la línea vuelve a quedar pendiente). La respuesta lo dice SIEMPRE: data.bankMatches [{ reconciliationId, line, date, amount, description, closed }], data.bankMatchesNotice (el aviso para la persona) y data.redo [{ reconciliationId, line }]. Para REHACER sin perder la línea: registra el comprobante correcto con create_voucher_from_bank_line sobre esa misma reconciliationId y line (lo crea y deja la línea cruzada), o créalo con create_disbursement / create_receipt y cruza la línea con match_reconciliation_lines. Si el extracto está cerrado (closed: true), reábrelo antes con reopen_reconciliation (propietario o contador). data.bankMatchesComplete: false = no se pudo revisar todo: díselo a la persona y que revise la conciliación.\nPara qué sirve al conciliar: un egreso aplicado a la compra equivocada, o una compra que respondió 409 FDN-COMPRA-CON-PAGOS al registrar sus retenciones (se anula el egreso, se aplican las retenciones con apply_purchase_withholdings y se crea el egreso otra vez por el netPayable).\nRespuestas: 200 con data.voucher (status voided, voided.reason) y data.already: true si ya estaba anulado; 200 con data.dryRun: true en la simulación. 409 FDN-COMPROBANTE-EN-CURSO: todavía se está aplicando; espera y repite. 404 si el id no es de la empresa. Después verifica el saldo con get_purchase_payments o get_invoice_payments.\nNo anula transferencias entre cuentas (eso sigue siendo de la web). Si el cruce está en una conciliación cerrada, ábrela antes con reopen_reconciliation.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

@@ -13,6 +13,8 @@ const labels: Record<string, string> = {
   "whatsapp-templates": "Templates WhatsApp",
   email: "Correo",
   "mass-campaigns": "Campañas Masivas",
+  "correo-dominio": "Autenticar dominio de correo",
+  "enviar-correos": "Cómo mandar correos",
   quotes: "Cotizaciones",
   invoices: "Facturación",
   "alta-dian": "Alta en la DIAN",
