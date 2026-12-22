@@ -625,18 +625,21 @@ export default function ExogenaPage() {
           <H2>Por la API y un asistente</H2>
           <P>
             La exógena también se puede <B>consultar</B> desde una integración o un asistente de IA conectado por MCP,
-            por ejemplo para revisar con tu contador qué va a reportarse. Es solo lectura: generar los XML, marcarlos
-            como presentados, anularlos y corregir terceros se hace en la web.
+            por ejemplo para revisar con tu contador qué va a reportarse. También se pueden <B>generar los XML</B>,
+            descargarlos, marcarlos como presentados y anularlos. Corregir terceros se hace en la web, y presentar ante
+            la DIAN lo haces tú en su portal.
           </P>
           <Table
             head={["Qué", "API", "Herramienta MCP"]}
             rows={[
               ["Resumen del año: filas, valor total, errores y avisos por formato, terceros incompletos y vencimiento", "GET /api/accounting/taxes/exogena/{año}/summary", "get_accounting_exogena_summary"],
               ["Borrador de un formato, con sus filas paginadas (buscar por tercero o ver solo las filas con problemas)", "GET /api/accounting/taxes/exogena/{año}/formats/{formato}", "get_accounting_exogena_format"],
+              ["Generar los XML de un formato", "POST /api/accounting/taxes/exogena/{año}/formats/{formato}/files", "create_exogena_files"],
+              ["Descargar un archivo generado", "GET /api/accounting/taxes/exogena/files/{id}/download", "download_exogena_file"],
             ]}
           />
           <P>
-            Necesitan el módulo de contabilidad, un token con permisos de leer facturas y compras, y que el token sea de
+            Necesitan el módulo de contabilidad, un token con permisos de leer facturas y compras (y de escribirlas, para generar o marcar archivos), y que el token sea de
             una persona propietaria o contadora. El detalle está en la <a href="/docs/api" style={link}>referencia de la
             API</a> y en <a href="/docs/mcp" style={link}>las herramientas MCP</a>.
           </P>

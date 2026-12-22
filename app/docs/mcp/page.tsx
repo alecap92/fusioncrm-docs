@@ -78,7 +78,7 @@ const GROUP_LABELS: Record<string, string> = {
   notifications: "Notificaciones",
   "import-export": "Importar y exportar",
   purchases: "Compras",
-  accounting: "Contabilidad (solo consulta)",
+  accounting: "Contabilidad e inventario",
   shipments: "Envíos",
   agents: "Agentes IA",
   reports: "Reportes",
