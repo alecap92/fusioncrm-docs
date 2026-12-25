@@ -5,15 +5,15 @@ import TableOfContents from "@/components/TableOfContents";
 import DocNav from "@/components/DocNav";
 
 export const metadata: Metadata = {
-  title: "Correo en el CRM: Gmail, IMAP y plantillas",
+  title: "Correo en el CRM: Gmail, Outlook, IMAP y plantillas",
   description:
-    "Conecta Gmail o tu correo IMAP al CRM, asigna correos al equipo, redacta con plantillas y fragmentos, programa envíos y ve la ficha de cada cliente.",
-  keywords: ["correo en el CRM", "Gmail", "IMAP", "plantillas de correo", "correos programados"],
+    "Conecta Gmail, Outlook o tu correo IMAP al CRM, asigna correos al equipo, redacta con plantillas y fragmentos, programa envíos y ve la ficha de cada cliente.",
+  keywords: ["correo en el CRM", "Gmail", "Outlook", "Microsoft 365", "IMAP", "plantillas de correo", "correos programados"],
   alternates: { canonical: "/docs/email" },
   openGraph: {
-    title: "Correo en el CRM: Gmail, IMAP y plantillas",
+    title: "Correo en el CRM: Gmail, Outlook, IMAP y plantillas",
     description:
-      "Conecta Gmail o tu correo IMAP al CRM, asigna correos al equipo, redacta con plantillas y fragmentos, programa envíos y ve la ficha de cada cliente.",
+      "Conecta Gmail, Outlook o tu correo IMAP al CRM, asigna correos al equipo, redacta con plantillas y fragmentos, programa envíos y ve la ficha de cada cliente.",
     url: "/docs/email",
     siteName: "FusionCRM Docs",
     images: [{ url: "/og.png", width: 1200, height: 630, alt: "FusionCRM Docs: el CRM para negocios que venden por WhatsApp" }],
@@ -24,6 +24,7 @@ export const metadata: Metadata = {
 const toc = [
   { id: "overview", label: "Bandeja de entrada" },
   { id: "connect", label: "Conectar cuenta de correo" },
+  { id: "mailbox-access", label: "Quién ve cada buzón" },
   { id: "assign", label: "Asignar correos al equipo" },
   { id: "compose", label: "Redactar correo" },
   { id: "scheduled", label: "Correos programados" },
@@ -83,13 +84,12 @@ export default function EmailPage() {
           <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
             Todo se configura en{" "}
             <strong style={{ color: "var(--foreground)" }}>Configuración → Correo → Cuentas de correo</strong>,
-            que tiene tres pestañas:
+            que tiene dos pestañas:
           </p>
           <div className="space-y-3 mb-6">
             {[
-              { tab: "Envío (SMTP)", desc: "Tu cuenta personal para ENVIAR: por aquí salen los correos que redactas, las cotizaciones y las respuestas. Cada usuario configura la suya." },
+              { tab: "Cuentas de correo", desc: "Arriba, la tarjeta Desde dónde envías: tu cuenta personal para ENVIAR (por ahí salen los correos que redactas, las cotizaciones y las respuestas; cada usuario elige la suya). Debajo, los buzones conectados que el CRM lee y muestra en Comunicación → Correo. Cada buzón lo ve solo su dueño, salvo que el propietario lo comparta (ver Quién ve cada buzón)." },
               { tab: "Firmas", desc: "Tus firmas reutilizables. Puedes tener varias (comercial, soporte, personal) y marcar una como predeterminada." },
-              { tab: "Bandeja de entrada", desc: "Los buzones de la EMPRESA que el CRM lee y muestra en Comunicación → Correo. Son compartidos por todo el equipo, no personales." },
             ].map((t) => (
               <div key={t.tab} className="flex gap-3 p-3 rounded-lg border" style={{ borderColor: "var(--border)" }}>
                 <span style={{ color: "#3b82f6" }}>✦</span>
@@ -102,21 +102,59 @@ export default function EmailPage() {
           </div>
           <h3 className="text-lg font-semibold mb-3" style={{ color: "var(--foreground)" }}>Agregar un buzón</h3>
           <ol className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
-            <li>1. En la pestaña <strong style={{ color: "var(--foreground)" }}>Bandeja de entrada</strong>, agrega una cuenta.</li>
-            <li>2. Elige tu proveedor: Gmail, Yahoo, iCloud, Zoho, Hostinger u Otro. Al escribir el correo, el CRM intenta encontrar solo el servidor.</li>
-            <li>3. Escribe tu correo completo y la contraseña (en Gmail, Yahoo e iCloud es una contraseña de aplicación; el asistente te da el enlace para crearla).</li>
-            <li>4. Prueba la conexión y guarda.</li>
+            <li>1. En la pestaña <strong style={{ color: "var(--foreground)" }}>Cuentas de correo</strong>, pulsa <strong style={{ color: "var(--foreground)" }}>Conectar cuenta</strong> (lo hace el propietario).</li>
+            <li>2. Elige tu proveedor: Gmail, Outlook, Yahoo, iCloud, Zoho, Hostinger u Otro. Al escribir el correo, el CRM intenta encontrar solo el servidor.</li>
+            <li>3. Con <strong style={{ color: "var(--foreground)" }}>Gmail o Outlook</strong>, elige cuánto historial traer y pulsa <strong style={{ color: "var(--foreground)" }}>Conectar con Google</strong> o <strong style={{ color: "var(--foreground)" }}>Conectar con Microsoft</strong>: se abre la página del proveedor, inicias sesión y autorizas al CRM a leer y enviar correo. El CRM nunca ve tu contraseña.</li>
+            <li>4. Con los demás proveedores, escribe tu correo completo y la contraseña (en Yahoo e iCloud es una contraseña de aplicación; el asistente te da el enlace para crearla), prueba la conexión y guarda.</li>
           </ol>
-          <Callout type="warning">
-            En Gmail y Google Workspace no sirve tu contraseña normal: activa la verificación en dos
-            pasos en tu cuenta de Google, crea una contraseña de aplicación (16 letras) y pégala en el
-            campo de contraseña. En Google Workspace, el administrador debe tener IMAP habilitado.
+          <Callout type="tip">
+            <strong>Outlook, Hotmail y Microsoft 365</strong> se conectan solo con <strong>Conectar con Microsoft</strong>:
+            Microsoft ya no acepta usuario y contraseña por IMAP. Sirve para cuentas personales (outlook.com,
+            hotmail.com, live.com) y para correos de empresa con dominio propio en Microsoft 365. Si tu empresa
+            no deja autorizar apps externas, el administrador de Microsoft 365 tiene que aprobar el permiso la
+            primera vez.
           </Callout>
           <Callout type="note">
-            Por ahora no puedes conectar cuentas de Outlook, Hotmail o Microsoft 365: Microsoft solo
-            permite entrar iniciando sesión con su cuenta, y esa conexión todavía no está disponible
-            en el CRM.
+            <strong>Gmail y Google Workspace</strong> también se conectan con <strong>Conectar con Google</strong>, sin
+            contraseña de aplicación. Si prefieres la contraseña, en el mismo paso está{" "}
+            <em>Prefiero usar una contraseña de aplicación</em>: activa la verificación en dos pasos en tu cuenta
+            de Google, crea la contraseña de aplicación (16 letras) y pégala. En Google Workspace, el
+            administrador debe tener IMAP habilitado.
           </Callout>
+          <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
+            <strong style={{ color: "var(--foreground)" }}>Historial:</strong> al conectar eliges traer solo los correos
+            nuevos, el último mes (por defecto), los últimos 3 meses o el último año. Lo anterior se queda en tu
+            correo y lo puedes traer después con <strong style={{ color: "var(--foreground)" }}>Traer más historial</strong>{" "}
+            en la tarjeta de la cuenta. Los correos importados no generan notificaciones.
+          </p>
+          <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
+            <strong style={{ color: "var(--foreground)" }}>Enviar desde esa cuenta:</strong> en la tarjeta{" "}
+            <strong style={{ color: "var(--foreground)" }}>Desde dónde envías</strong> (misma pestaña) elige la cuenta
+            de Google o Microsoft que conectaste, y tus correos del CRM salen por ella con ese remitente. Cada usuario
+            elige la suya.
+          </p>
+          <Callout type="warning">
+            Si la bandeja de una cuenta de Microsoft 365 lee bien pero el envío falla, casi siempre es que la empresa
+            tiene apagado el <strong>SMTP autenticado</strong>. El administrador lo activa en el Centro de
+            administración de Microsoft 365 → Usuarios → el buzón → Correo → Administrar aplicaciones de correo. Si
+            una cuenta pide <em>volver a conectar</em> (por ejemplo, porque cambiaste la contraseña en Microsoft o
+            quitaste el permiso), pulsa de nuevo Conectar con Microsoft con el mismo correo: conserva sus correos.
+          </Callout>
+        </section>
+
+        <section id="mailbox-access" className="mb-10">
+          <h2 className="text-2xl font-bold mb-4" style={{ color: "var(--foreground)" }}>Quién ve cada buzón</h2>
+          <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
+            Desde el 15 de diciembre de 2026 cada buzón es de su dueño: un vendedor ve su correo, no el de gerencia.
+            En <strong style={{ color: "var(--foreground)" }}>Configuración → Correo → Cuentas de correo</strong> cada
+            cuenta dice <em>Solo lo ve…</em> o <em>Lo ve todo el equipo</em>.
+          </p>
+          <ul className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
+            <li>• El <strong style={{ color: "var(--foreground)" }}>propietario</strong> ve siempre todos los buzones y, con <strong style={{ color: "var(--foreground)" }}>Cambiar quién lo ve</strong>, elige si un buzón lo ven ciertas personas (por ejemplo un jefe que revisa el de su equipo) o todo el equipo.</li>
+            <li>• Un buzón nuevo nace visible solo para el usuario que tiene ese correo; si el correo no es de ningún usuario, solo para los propietarios hasta que lo compartan.</li>
+            <li>• Los buzones de equipo (ventas@, comercial@…) que ya estaban conectados siguen siendo de todo el equipo, con su reparto automático.</li>
+            <li>• Si te asignan un correo de un buzón que no ves, igual lo puedes abrir, responder y reasignar: aparece arriba de tu bandeja.</li>
+          </ul>
         </section>
 
         <section id="assign" className="mb-10">
@@ -124,7 +162,7 @@ export default function EmailPage() {
           <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
             Cada correo se puede asignar a un asesor desde el correo abierto, y en la bandeja tienes un
             filtro por asesor para que cada uno vea lo suyo. En la pestaña{" "}
-            <strong style={{ color: "var(--foreground)" }}>Bandeja de entrada</strong> de la configuración
+            <strong style={{ color: "var(--foreground)" }}>Cuentas de correo</strong> de la configuración
             decides qué pasa con los correos nuevos:{" "}
             <strong style={{ color: "var(--foreground)" }}>No asignar</strong>,{" "}
             <strong style={{ color: "var(--foreground)" }}>A un asesor</strong> (todos a la misma persona) o{" "}
@@ -224,7 +262,7 @@ export default function EmailPage() {
 
         <DocNav
           prev={{ href: "/docs/whatsapp-templates", title: "Templates WhatsApp" }}
-          next={{ href: "/docs/mass-campaigns", title: "Campañas Masivas" }}
+          next={{ href: "/docs/correo-dominio", title: "Autentica tu dominio de correo" }}
         />
       </article>
 

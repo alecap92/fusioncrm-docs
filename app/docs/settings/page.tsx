@@ -31,8 +31,8 @@ const toc = [
   { id: "conversations", label: "Conversaciones (pipelines)" },
   { id: "integrations", label: "Integraciones" },
   { id: "email-settings", label: "Cuentas de correo" },
-  { id: "mass-email", label: "Envío masivo" },
-  { id: "email-domains", label: "Dominios" },
+  { id: "mass-email", label: "Remitente y dominio" },
+  { id: "email-domains", label: "Dominios (ahora en Remitente y dominio)" },
   { id: "lead-scoring", label: "Lead Scoring" },
   { id: "mcp", label: "Conectores MCP" },
   { id: "api-keys", label: "Tokens de API" },
@@ -47,7 +47,7 @@ const groups: { group: string; items: string; note?: string }[] = [
   { group: "General", items: "Organización, WhatsApp, Usuarios, Seguridad, Notificaciones, Plan e Historial de importaciones" },
   { group: "Módulos del CRM", items: "Contactos, Empresas y Negocios (campos personalizados; en Negocios también pipelines y etapas), Conversaciones y Lead Scoring" },
   { group: "Documentos", items: "Cotizaciones y Plantillas PDF" },
-  { group: "Correo", items: "Cuentas de correo, Envío masivo y Dominios (Dominios solo lo ve el propietario)" },
+  { group: "Correo", items: "Cuentas de correo (con quién ve cada buzón) y Remitente y dominio" },
   { group: "Automatización", items: "Agentes IA" },
   { group: "Desarrollador", items: "Integraciones, API y Conectores MCP (Conectores MCP solo lo ve el propietario)" },
   { group: "Facturación", items: "Facturación electrónica y Retenciones", note: "solo si tienes Contabilidad (facturación electrónica)" },
@@ -94,8 +94,8 @@ export default function SettingsPage() {
           </p>
           <Callout type="note">
             Lo que ves depende de tu rol. El <strong>propietario</strong> ve y cambia todo. El{" "}
-            <strong>empleado</strong> ve casi todas las secciones, menos Dominios y Conectores MCP, y no puede
-            crear usuarios ni pagar el plan. El <strong>contador</strong> solo ve Seguridad y Notificaciones.
+            <strong>empleado</strong> ve casi todas las secciones, menos Conectores MCP, y no puede
+            crear usuarios, pagar el plan ni registrar el dominio de correo (ve su estado en Remitente y dominio). El <strong>contador</strong> solo ve Seguridad y Notificaciones.
             Además, algunas funciones (Lead Scoring, Plantillas PDF, Agentes IA, API y Conectores MCP) solo
             se pueden usar si tu plan las incluye: vienen desde el plan Pro.
           </Callout>
@@ -136,7 +136,7 @@ export default function SettingsPage() {
                 {[
                   ["Propietario", "Acceso total: usuarios, plan, exportaciones y toda la configuración. Puede haber más de uno. Ocupa un asiento."],
                   ["Empleado", "Usa todo el CRM, menos lo reservado al propietario (exportar, pagar el plan, crear usuarios). Ocupa un asiento."],
-                  ["Contador", "Solo contactos, empresas y facturación, y solo en la web. Necesita Contabilidad (facturación electrónica). Con Contabilidad, un contador no ocupa asiento."],
+                  ["Contador", "Solo contactos, empresas, facturación, compras y libros: en la web y, si conecta su IA, por MCP con ese mismo alcance. Necesita Contabilidad (facturación electrónica) y ocupa asiento como cualquier usuario."],
                 ].map(([r, p]) => (
                   <tr key={r}>
                     <td className="p-3 border-b font-medium" style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>{r}</td>
@@ -234,69 +234,56 @@ export default function SettingsPage() {
             En Configuración → Correo → Cuentas de correo configuras:
           </p>
           <ul className="space-y-1 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
-            <li>• <strong style={{ color: "var(--foreground)" }}>Configuración SMTP</strong>: el correo desde el que salen tus envíos.</li>
+            <li>• <strong style={{ color: "var(--foreground)" }}>Desde dónde envías</strong>: la cuenta de Google o Microsoft que conectaste, o un servidor SMTP propio.</li>
             <li>• <strong style={{ color: "var(--foreground)" }}>Mis firmas</strong>: puedes pegar la firma que ya usas en Gmail u Outlook.</li>
-            <li>• <strong style={{ color: "var(--foreground)" }}>Cuentas de correo</strong> que llenan tu bandeja de entrada: Gmail (y Google Workspace), Yahoo, iCloud, Zoho, Hostinger y cPanel.</li>
+            <li>• <strong style={{ color: "var(--foreground)" }}>Cuentas de correo</strong> que llenan tu bandeja de entrada: Gmail (y Google Workspace), Outlook (Hotmail y Microsoft 365), Yahoo, iCloud, Zoho, Hostinger y cPanel.</li>
             <li>• Reglas de asignación, para repartir los correos que llegan entre tu equipo.</li>
           </ul>
           <Callout type="warning">
-            Gmail, Yahoo e iCloud piden una <strong>contraseña de aplicación</strong> (Zoho también, si tienes
-            verificación en dos pasos). Outlook, Hotmail y Microsoft 365 todavía no se pueden conectar.
+            Gmail y Outlook (Hotmail y Microsoft 365) se conectan con <strong>Conectar con Google</strong> o{" "}
+            <strong>Conectar con Microsoft</strong>: inicias sesión en el proveedor y el CRM nunca ve tu contraseña.
+            Outlook solo se conecta así. Yahoo e iCloud piden una <strong>contraseña de aplicación</strong> (Zoho
+            también, si tienes verificación en dos pasos). Ver{" "}
+            <a href="/docs/email#connect" style={{ color: "#d1345b" }}>Conectar cuenta de email</a>.
           </Callout>
           <p className="mt-4" style={{ color: "var(--muted-foreground)" }}>
-            En el mismo grupo Correo están <a href="#mass-email" style={{ color: "#d1345b" }}>Envío masivo</a>{" "}
-            (para tus campañas de correo) y <a href="#email-domains" style={{ color: "#d1345b" }}>Dominios</a>{" "}
-            (solo el propietario).
+            En el mismo grupo Correo está <a href="#mass-email" style={{ color: "#d1345b" }}>Remitente y dominio</a>{" "}
+            (para tus campañas de correo). Cada buzón conectado lo ve solo su dueño; el propietario decide con{" "}
+            <strong>Cambiar quién lo ve</strong> si otra persona o todo el equipo también lo ve (ver{" "}
+            <a href="/docs/email#mailbox-access" style={{ color: "#d1345b" }}>Correo</a>).
           </p>
         </section>
 
         <section id="mass-email" className="mb-10">
-          <h2 className="text-2xl font-bold mb-4" style={{ color: "var(--foreground)" }}>Envío masivo (remitente de campañas)</h2>
+          <h2 className="text-2xl font-bold mb-4" style={{ color: "var(--foreground)" }}>Remitente y dominio</h2>
           <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
-            En <strong style={{ color: "var(--foreground)" }}>Configuración → Correo → Envío masivo</strong> defines cómo
-            se ven tus <a href="/docs/mass-campaigns" style={{ color: "#d1345b" }}>campañas de correo</a> en la bandeja de
-            tus clientes. El envío ya viene en tu plan: no tienes que contratar nada aparte.
-          </p>
-          <ul className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
-            <li>• <strong style={{ color: "var(--foreground)" }}>Nombre del remitente:</strong> lo primero que ve quien recibe el correo. Si lo dejas vacío, se usa el nombre de tu organización.</li>
-            <li>• <strong style={{ color: "var(--foreground)" }}>Correo del remitente:</strong> ahí llegan las respuestas de tus clientes (ej. ventas@tuempresa.com).</li>
-          </ul>
-          <p className="mb-3" style={{ color: "var(--muted-foreground)" }}>
-            Guarda con <strong style={{ color: "var(--foreground)" }}>Guardar</strong>. Para que las campañas salgan
-            directamente desde ese correo, verifícalo:
+            En <strong style={{ color: "var(--foreground)" }}>Configuración → Correo → Remitente y dominio</strong> decides
+            cómo llegan tus <a href="/docs/mass-campaigns" style={{ color: "#d1345b" }}>campañas de correo</a>, cotizaciones
+            y automatizaciones a la bandeja de tus clientes. El envío ya viene en tu plan: no tienes que contratar nada
+            aparte. Es una sola pantalla con tres pasos:
           </p>
           <ol className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
-            <li>1. Toca <strong style={{ color: "var(--foreground)" }}>Verificar este correo</strong>. Te llega un enlace a esa bandeja.</li>
-            <li>2. Abre el correo y haz clic en el enlace.</li>
-            <li>3. Vuelve y toca <strong style={{ color: "var(--foreground)" }}>Ya hice clic — actualizar estado</strong>. El estado pasa a <em>Verificado</em>.</li>
+            <li>1. <strong style={{ color: "var(--foreground)" }}>Quién envía:</strong> el nombre del remitente (lo primero que ve quien recibe el correo) y el correo donde llegan las respuestas.</li>
+            <li>2. <strong style={{ color: "var(--foreground)" }}>Autentica tu dominio:</strong> creas unos registros DNS para que tus correos salgan firmados por el dominio de tu empresa. FusionCRM revisa cada registro y te dice qué falta (nube naranja de Cloudflare, dominio repetido, valor distinto), te propone el DMARC y te avisa cuando queda listo. Solo el propietario registra o desconecta el dominio.</li>
+            <li>3. <strong style={{ color: "var(--foreground)" }}>Envíate una prueba:</strong> un correo real por la misma ruta de tus campañas para comprobar que DKIM y DMARC pasan.</li>
           </ol>
-          <ul className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
-            <li>• Solo se pueden verificar correos de tu propio dominio. Con un correo gratuito (Gmail, Hotmail…) la campaña sale a tu nombre con el remitente de la plataforma y las respuestas llegan a tu correo.</li>
-            <li>• Si autenticas tu dominio en <a href="#email-domains" style={{ color: "#d1345b" }}>Dominios</a>, el correo queda cubierto sin verificarlo aparte.</li>
-            <li>• Mientras no esté verificado, las campañas salen a tu nombre con el remitente de la plataforma.</li>
-          </ul>
+          <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
+            Arriba de los pasos, un aviso dice cómo salen hoy tus correos: verde solo si salen firmados por tu propio
+            dominio; ámbar o rojo con lo que falta. El mismo aviso aparece al crear una campaña.
+          </p>
+          <Callout type="tip">
+            La guía completa, con Cloudflare, GoDaddy, Hostinger, DMARC y el DKIM de Microsoft 365 o Google Workspace,
+            está en <a href="/docs/correo-dominio" style={{ color: "#d1345b" }}>Autentica el dominio de tu correo</a>.
+          </Callout>
         </section>
 
         <section id="email-domains" className="mb-10">
-          <h2 className="text-2xl font-bold mb-4" style={{ color: "var(--foreground)" }}>Dominios (autenticar tu dominio)</h2>
+          <h2 className="text-2xl font-bold mb-4" style={{ color: "var(--foreground)" }}>Dominios</h2>
           <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
-            En <strong style={{ color: "var(--foreground)" }}>Configuración → Correo → Dominios</strong> (solo el
-            propietario) autenticas el dominio de tu empresa para que tus campañas salgan firmadas por
-            él, sin el «vía» de la plataforma que muestran algunos correos como Gmail. Mejora la
-            llegada a la bandeja de entrada y no necesitas ninguna cuenta externa: solo poder crear
-            registros DNS donde compraste tu dominio.
-          </p>
-          <ol className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
-            <li>1. Escribe el <strong style={{ color: "var(--foreground)" }}>Dominio de tu empresa</strong>: lo que va después de la @ en tu correo corporativo (ej. tuempresa.com).</li>
-            <li>2. Toca <strong style={{ color: "var(--foreground)" }}>Autenticar dominio</strong>. Aparecen los registros DNS que debes crear: 3 CNAME (son los que verifican el dominio), un MX y un TXT (completan la configuración del remitente).</li>
-            <li>3. Créalos en tu proveedor de dominio (Cloudflare, GoDaddy, cPanel…) exactamente como aparecen. Cada nombre y valor tiene un botón para copiarlo.</li>
-            <li>4. Toca <strong style={{ color: "var(--foreground)" }}>Verificar ahora</strong>. La detección puede tardar de minutos a horas; puedes cerrar la página y volver luego.</li>
-          </ol>
-          <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
-            El estado te dice en qué va: <em>Verificado</em> (tus correos ya salen firmados por tu
-            dominio), <em>Pendiente</em> (esperando ver los registros) o <em>No se encontraron los
-            registros</em> (revisa que estén creados tal cual). Con el botón «Desconectar dominio» lo
-            quitas, y tus campañas vuelven a salir con el remitente de la plataforma.
+            Desde el 15 de diciembre de 2026 la antigua sección Dominios es el paso 2 de{" "}
+            <a href="#mass-email" style={{ color: "#d1345b" }}>Remitente y dominio</a>: los enlaces viejos a Dominios
+            abren esa pantalla. Si no puedes tocar el DNS, ahí mismo está la salida rápida «Verificar solo este buzón»
+            (no recomendada: el correo sale desde tu dirección pero firmado por la plataforma).
           </p>
         </section>
 
@@ -315,7 +302,8 @@ export default function SettingsPage() {
             En <strong style={{ color: "var(--foreground)" }}>Configuración → Desarrollador → Conectores MCP</strong> (solo
             propietarios) creas las credenciales con las que Claude, ChatGPT o Cursor se conectan al
             servidor MCP de FusionCRM y operan el CRM con más de 200 herramientas. El MCP viene en los
-            planes Pro y Empresarial, igual que la API.
+            planes Pro y Empresarial y en Contabilidad, igual que la API. Con Contabilidad sola, la IA solo ve
+            contactos, empresas, cotizaciones, productos, facturación, compras y, si los tienes, los libros.
           </p>
           <ol className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
             <li>1. <em>Crear conector MCP</em> y ponle un nombre que diga desde dónde se conecta (ej. «Claude Desktop - Producción»).</li>
@@ -507,7 +495,8 @@ export default function SettingsPage() {
           <ul className="space-y-1 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
             <li>• $79.900 al mes o $799.000 al año, con documentos ilimitados, certificado de firma digital incluido y la habilitación ante la DIAN sin costo.</li>
             <li>• La sumas encima de cualquier plan del CRM, con la misma fecha de renovación, o la contratas sola si solo necesitas facturar (sin el CRM: contactos, empresas, productos, facturación y compras).</li>
-            <li>• Sola, incluye al dueño y un contador; encima de un plan del CRM, suma un contador que no ocupa asiento.</li>
+            <li>• Sola, incluye 1 usuario y hasta 1.000 contactos y 1.000 empresas. Un contador ocupa asiento como cualquier usuario: si el dueño no es el contador y necesitas los dos, súmale el plan Básico.</li>
+            <li>• Trae la API y el MCP: puedes conectar Claude u otra IA a tu facturación, tus compras y tus libros. Sin un plan del CRM, la IA no alcanza negocios, conversaciones, campañas ni automatizaciones.</li>
             <li>• El pago mensual tiene una permanencia mínima de 3 meses desde que la contratas, sola o encima de un plan: si cancelas antes, la cancelación aplica al cumplirse ese plazo y hasta entonces se sigue cobrando. El pago anual no tiene permanencia aparte.</li>
             <li>• Si cancelas tu plan del CRM antes de cumplir los 3 meses de Contabilidad, el plan termina al final de su periodo, pero Contabilidad se sigue cobrando hasta cumplir la permanencia. Mientras tanto tu cuenta solo usa Contabilidad (contactos, empresas, productos, facturación y compras). Al cumplirse, termina.</li>
           </ul>

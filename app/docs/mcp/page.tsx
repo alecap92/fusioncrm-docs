@@ -78,7 +78,7 @@ const GROUP_LABELS: Record<string, string> = {
   notifications: "Notificaciones",
   "import-export": "Importar y exportar",
   purchases: "Compras",
-  accounting: "Contabilidad (solo consulta)",
+  accounting: "Contabilidad e inventario",
   shipments: "Envíos",
   agents: "Agentes IA",
   reports: "Reportes",
@@ -105,7 +105,7 @@ const problems = [
   ["403", "INSUFFICIENT_API_PERMISSIONS", "Al token le falta el permiso de esa herramienta. Llega dentro de la respuesta de la herramienta.", "La respuesta indica requiredPermission: crea un token con ese permiso."],
   ["403", "API_ACCESS_DISABLED", "El propietario apagó tu acceso por API y MCP.", "Pídele que lo active en Configuración → Usuarios → Acceso por API."],
   ["403", "ORGANIZATION_ID_MISMATCH", "Enviaste X-Organization-Id (u organizationId) de una organización distinta a la del token.", "Quita el header o usa el token de esa organización."],
-  ["403", "PLAN_MODULE_REQUIRED", "El plan no incluye lo que pidió la herramienta. module dice qué falta: api (el MCP mismo, de los planes Pro y Empresarial) o una función como waCampaigns, aiAgents, leadScoring, pdfDocuments o auditLog.", "Cambia de plan en Configuración → Plan. Mientras tu plan incluya el MCP (Pro o Empresarial), las herramientas de lectura siguen funcionando; si bajas a Básico, el MCP deja de responder, también para leer, y tus datos siguen en la app."],
+  ["403", "PLAN_MODULE_REQUIRED", "El plan no incluye lo que pidió la herramienta. module dice qué falta: api (el MCP mismo, de los planes Pro, Empresarial y Contabilidad), crm (una herramienta del CRM con Contabilidad sola) o una función como waCampaigns, aiAgents, leadScoring, pdfDocuments o auditLog.", "Cambia de plan en Configuración → Plan. Mientras tu plan incluya el MCP (Pro, Empresarial o Contabilidad), las herramientas de lectura siguen funcionando; si bajas a Básico, el MCP deja de responder, también para leer, y tus datos siguen en la app."],
   ["403", "PLAN_LIMIT_REACHED", "Llegaste a un tope del plan al crear (contactos, empresas, listas, formularios, landing pages…). details trae el uso y el tope.", "Libera espacio o sube de plan."],
   ["403", "ACCOUNT_RESTRICTED", "La cuenta está en pausa porque la prueba gratis o el plan vencieron: se puede leer, pero no crear ni enviar.", "El propietario paga el plan en Configuración → Plan."],
   ["429", "API_QUOTA_EXCEEDED", "Llegaste al tope de acciones por hora de tu usuario (creaciones, ediciones o envíos).", "Espera a la siguiente hora o pídele al propietario que suba tu tope en Configuración → Usuarios → Acceso por API."],
@@ -162,6 +162,9 @@ export default function McpPage() {
               "«Resume los negocios cerrados este mes por vendedor.»",
               "«Mueve la conversación de Carlos a Oportunidad y agrégale una nota.»",
               "«Envía la plantilla de seguimiento de WhatsApp a los contactos de la lista Feria 2026.»",
+              "«Crea una campaña de correo para la lista Prospectos 2027, muéstrame el preflight y prográmala para mañana a las 9.»",
+              "«Registra en el negocio de Ana una llamada de hoy y una visita para el viernes.»",
+              "«Importa estas 300 empresas del archivo; primero haz una prueba sin guardar.»",
             ].map((q) => (
               <div key={q} className="p-3 rounded-lg border text-sm" style={{ borderColor: "var(--border)", color: "var(--foreground)" }}>{q}</div>
             ))}
@@ -299,11 +302,11 @@ export default function McpPage() {
           <h2 className="text-2xl font-bold mb-4" style={{ color: "var(--foreground)" }}>Permisos y seguridad</h2>
           <ul className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
             <li>• Con inicio de sesión OAuth, la IA actúa con los permisos de quien autorizó, según su rol: el propietario puede todo; un empleado puede todo menos borrar (salvo que el propietario se lo active) y tiene un tope de acciones por hora; un contador trabaja solo con contactos, empresas, facturación y compras (y puede consultar productos y cotizaciones).</li>
-            <li>• Con un token de API, la IA ve todas las herramientas, pero solo puede usar las que permita el token: si intenta, por ejemplo, enviar un WhatsApp sin el permiso <code>whatsapp:send</code>, recibe un error de permiso y no se envía nada.</li>
+            <li>• La IA solo ve las herramientas que puede usar: las que permiten tu rol y tu token, y las que incluye el plan de tu organización. Por ejemplo, un contador no ve las herramientas de negocios, WhatsApp ni campañas, y un token sin el permiso <code>whatsapp:send</code> no ve las de enviar WhatsApp. Aun así, cada acción se vuelve a revisar al ejecutarse: si algo no está permitido, responde con un error de permiso y no se hace nada.</li>
             <li>• Todo queda acotado a tu organización: no hay forma de leer datos de otra.</li>
             <li>• Los usuarios que no son propietarios tienen topes por hora (200 creaciones, 300 ediciones y 30 envíos de WhatsApp o correo), los mismos de la <Link href="/docs/api#errors" style={{ color: "#d1345b" }}>API REST</Link>. El propietario puede apagarle la API y el MCP a un usuario, o ajustar sus topes, en Configuración → Usuarios → Acceso por API.</li>
             <li>• Revocar un token de API corta el acceso al instante. Revocar un conector MCP impide conexiones nuevas, pero un cliente que ya estaba conectado puede seguir funcionando: para cortarlo del todo, desconéctalo también en tu cliente (por ejemplo en Claude → Conectores) o apágale el acceso por API a ese usuario.</li>
-            <li>• MCP hace parte del módulo API, incluido en los planes Pro y Empresarial, igual que la API REST. Las herramientas respetan además las funciones del plan: por ejemplo, crear o programar campañas de WhatsApp, activar agentes IA o editar reglas de lead scoring piden un plan que las incluya.</li>
+            <li>• MCP hace parte del módulo API, incluido en los planes Pro, Empresarial y Contabilidad, igual que la API REST. Con Contabilidad sola, la IA solo ve las herramientas de contactos, empresas, cotizaciones, productos, facturación, compras y libros. Las herramientas respetan además las funciones del plan: por ejemplo, crear o programar campañas de WhatsApp, activar agentes IA o editar reglas de lead scoring piden un plan que las incluya.</li>
             <li>• El header <code>X-Organization-Id</code> (o el query <code>organizationId</code>) es opcional: sin él se usa la organización del token. Si lo envías y no coincide, la respuesta es 403 <code>ORGANIZATION_ID_MISMATCH</code> (en MCP llega como error JSON-RPC con ese código en <code>data.code</code>).</li>
           </ul>
           <Callout type="warning">
@@ -353,12 +356,31 @@ export default function McpPage() {
             Desde septiembre de 2026 la IA también <strong>configura</strong> el CRM: pipelines y
             etapas, campos personalizados, plantillas, reglas de puntuación, actividades,
             calendario y landing pages. Límites a propósito: las automatizaciones se crean siempre
-            como <strong>borrador</strong> y las publica una persona en la app. Las campañas también
+            como <strong>borrador</strong> y las publica una persona en la app. Las campañas de WhatsApp también
             nacen como borrador; la IA puede <strong>programarlas</strong> para una fecha futura
             (<code>schedule_campaign</code>, y quitar la programación con <code>unschedule_campaign</code>),
             pero solo si la plantilla está aprobada y hay destinatarios, y enviarlas en el momento
             solo se hace desde la app con <em>Enviar ahora</em>. Las integraciones solo se leen, sin
             claves ni contraseñas.
+          </Callout>
+          <Callout type="warning" title="Correos: una campaña, no send_email uno por uno">
+            <code>send_email</code> y <code>send_email_template</code> son para correos <strong>1:1</strong> desde tu buzón.
+            Para mandar el mismo correo a varios contactos, la IA debe crear una <strong>campaña de correo</strong>:{" "}
+            <code>create_email_campaign_draft</code> (borrador con lista, asunto y contenido),{" "}
+            <code>get_email_campaign_preflight</code> (a cuántos llega y desde qué remitente) y{" "}
+            <code>schedule_email_campaign</code> (con fecha o <code>sendNow</code> para enviarla ya). Sale por el envío
+            masivo con tu dominio autenticado, enlace de baja y métricas. Si la IA usa <code>send_email</code> en ráfaga
+            (10 correos en 30 minutos, o 5 o más destinatarios en uno), FusionCRM le responde con un aviso para que pare
+            y cree la campaña. Guía en <a href="/docs/enviar-correos#asistente" style={{ color: "#d1345b" }}>Cómo mandar correos</a>.
+          </Callout>
+          <Callout type="note" title="Nuevo el 15 de diciembre de 2026">
+            Actividades del timeline de un negocio (<code>list/create/update/delete_deal_activity</code>; antes quedaban en
+            el contacto), importar empresas en lote con prueba previa y reversible (<code>import_companies</code>, hasta
+            500 filas por llamada), y migrar el historial de otro software: ventas con o sin CUFE, compras y recibos (
+            <code>import_historical_invoices</code>, <code>import_historical_purchases</code>,{" "}
+            <code>import_historical_receipts</code>, con <code>get_historical_import_summary</code> y{" "}
+            <code>rollback_historical_import</code>). Detalle en{" "}
+            <a href="/docs/contabilidad#historial" style={{ color: "#d1345b" }}>Contabilidad → Historial de otro software</a>.
           </Callout>
           <Callout type="note" title="Pagos con la contabilidad activada">
             Si tu empresa tiene la contabilidad activada, pedirle a la IA que registre el pago de una factura

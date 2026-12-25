@@ -140,7 +140,8 @@ export default function WhatsappLinesPage() {
             <li>• <B>Perfil de WhatsApp (icono de persona):</B> la foto, la descripción y los datos que ven tus clientes. Ver <Link href="#profile" style={{ color: "#d1345b" }}>Perfil de negocio del número</Link>.</li>
             <li>• <B>Editar (lápiz):</B> nombre, color, a quién se asignan las conversaciones nuevas y el pipeline de la línea.</li>
             <li>• <B>Hacer por defecto (estrella):</B> cambia la línea de salida para los envíos que no eligen línea.</li>
-            <li>• <B>Desconectar:</B> la línea por defecto no se puede desconectar mientras haya otras; primero marca otra como por defecto. Las conversaciones de una línea desconectada se conservan.</li>
+            <li>• <B>Desconectar:</B> la línea por defecto no se puede desconectar mientras haya otras; primero marca otra como por defecto. La línea no se borra: queda <B>Desconectada</B>, deja de recibir y enviar mensajes y no ocupa cupo de tu plan. Sus conversaciones se conservan en solo lectura, con un aviso en el chat.</li>
+            <li>• <B>Reconectar:</B> en una línea desconectada, el botón Reconectar abre otra vez el alta con Meta. Si conectas el mismo número, la línea vuelve con su nombre, color, pipeline y todas sus conversaciones.</li>
             <li>• <B>Confirmaciones de lectura al cliente:</B> el switch de los chulos azules vive aquí y aplica a toda la organización.</li>
           </ul>
           <Callout type="tip">
@@ -237,7 +238,7 @@ export default function WhatsappLinesPage() {
           <ol className="space-y-3 mb-4">
             {[
               { n: "1", t: "La línea elegida explícitamente", d: "\"Enviar desde\" en la app, o lineId en la API y el MCP." },
-              { n: "2", t: "La línea de la conversación", d: "Responder en un chat siempre sale por la línea por la que entró ese chat." },
+              { n: "2", t: "La línea de la conversación", d: "Responder en un chat siempre sale por la línea por la que entró ese chat. Si esa línea está desconectada, el mensaje no se envía: nunca sale por otro número." },
               { n: "3", t: "La última línea por la que habló el contacto", d: "Para envíos sueltos a un contacto sin conversación abierta." },
               { n: "4", t: "La línea por defecto", d: "Si nada de lo anterior aplica." },
             ].map((s) => (
@@ -316,6 +317,7 @@ export default function WhatsappLinesPage() {
               { q: "Una respuesta salió por el número equivocado.", a: "La conversación pertenece a otra línea (mira el chip de la cabecera), o fue un envío suelto sin conversación y usó la línea por defecto. Elige \"Enviar desde\" o pasa lineId." },
               { q: "Las plantillas no cargan en una línea.", a: "La línea no tiene cuenta de WhatsApp Business asociada o su token venció. Revisa su estado en Ajustes → WhatsApp y reconéctala." },
               { q: "No puedo desconectar una línea.", a: "Es la línea por defecto y hay otras conectadas. Marca otra como por defecto primero." },
+              { q: "No puedo responder un chat: dice que la línea está desconectada.", a: "Ese chat entró por una línea que se desconectó. Reconéctala en Ajustes → WhatsApp con el mismo número y el chat vuelve a funcionar. Por API y MCP el envío responde 409 WHATSAPP_LINE_DISCONNECTED." },
               { q: "Cambié la foto o la descripción y el cliente sigue viendo la anterior.", a: "Meta tarda unos minutos en propagar el perfil. Si pasa más de una hora, abre el perfil desde el CRM: lo que muestra es lo que Meta tiene guardado." },
               { q: "Quiero cambiar el nombre que ve el cliente.", a: "Ese es el nombre visible, que aprueba Meta. Usa el enlace al WhatsApp Manager que hay en el perfil de la línea." },
               { q: "Los chats nuevos de una línea caen en el pipeline equivocado.", a: "Edita la línea (lápiz) y cambia su pipeline. Los chats que ya existen no se mueven solos: muévelos desde el kanban o desde Ajustes → Conversaciones." },

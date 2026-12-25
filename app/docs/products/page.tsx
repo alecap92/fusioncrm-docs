@@ -94,6 +94,7 @@ export default function ProductsPage() {
                   ["Imagen", "Enlace (URL) a la foto del producto", "No"],
                   ["Precio", "Precio de venta sin impuestos", "Sí"],
                   ["Impuesto", "Porcentaje de impuesto, cualquier valor (ej. 19)", "No"],
+                  ["Cuenta de ingreso", "Solo con la contabilidad encendida: la cuenta de ingresos a la que va la venta de este producto. Sin elegir, usa la cuenta de ventas de siempre", "No"],
                   ["Precio por cantidad", "Escalas por volumen: desde X unidades, otro precio unitario", "No"],
                   ["Variantes", "Presentaciones del producto (ej. Color: Rojo, Azul), cada una con su precio e imagen", "No"],
                 ].map(([c, d, r]) => (

@@ -52,8 +52,8 @@ export default function IntegrationsPage() {
             {[
               { name: "WhatsApp Business", status: "Nativo", color: "#25D366", desc: "Canal principal de mensajería" },
               { name: "Meta (Facebook + Instagram)", status: "Tu app de Meta", color: "#1877F2", desc: "Mensajes directos de tu página y de Instagram" },
-              { name: "Gmail", status: "IMAP", color: "#EA4335", desc: "Con contraseña de aplicación de Google" },
-              { name: "Outlook / M365", status: "No disponible", color: "#0078D4", desc: "Por ahora no se puede conectar" },
+              { name: "Gmail", status: "Google", color: "#EA4335", desc: "Se conecta con «Conectar con Google»" },
+              { name: "Outlook / M365", status: "Microsoft", color: "#0078D4", desc: "Se conecta con «Conectar con Microsoft»" },
               { name: "OpenAI y Claude AI", status: "API key", color: "#10a37f", desc: "Tu propia clave, para los Agentes IA" },
               { name: "ElevenLabs", status: "API key", color: "#111827", desc: "Transcribe las notas de voz entrantes" },
               { name: "Google Analytics", status: "Google", color: "#F9AB00", desc: "Se conecta con «Conectar con Google»" },
@@ -156,7 +156,7 @@ export default function IntegrationsPage() {
 
           <h3 className="text-lg font-semibold mb-3" style={{ color: "var(--foreground)" }}>Conectar N8N</h3>
           <ol className="space-y-2 pl-4 mb-4" style={{ color: "var(--muted-foreground)" }}>
-            <li>1. Crea un token en Configuración → Desarrollador → API con los permisos que necesite el flujo. La API está incluida en los planes Pro y Empresarial y solo la ven los usuarios con permiso para gestionarla.</li>
+            <li>1. Crea un token en Configuración → Desarrollador → API con los permisos que necesite el flujo. La API está incluida en los planes Pro y Empresarial y en Contabilidad, y solo la ven los usuarios con permiso para gestionarla.</li>
             <li>2. En n8n usa el nodo <em>HTTP Request</em> contra <code style={{ color: "#d1345b" }}>https://api.fusioncol.com/api</code> con el header <code>Authorization: Bearer &lt;token&gt;</code>.</li>
             <li>3. Para que FusionCRM llame a n8n, crea una automatización con el disparador que te interese y la acción <em>Petición HTTP</em> apuntando a la URL del nodo <em>Webhook</em> de n8n; o pon esa URL como webhook de una columna del pipeline de conversaciones.</li>
             <li>4. Si quieres que n8n reciba <strong>cada mensaje entrante de WhatsApp</strong> en tiempo real, agrega la integración <em>N8N</em> en Configuración → Desarrollador → Integraciones y pega la URL de tu nodo Webhook en <em>Webhook URL (entrada de mensajes de WhatsApp)</em>. Le llegan el mensaje, el contacto, la conversación y los mensajes anteriores.</li>
@@ -234,12 +234,15 @@ export default function IntegrationsPage() {
         <section id="gmail" className="mb-10">
           <h2 className="text-2xl font-bold mb-4" style={{ color: "var(--foreground)" }}>Correo (Gmail y Outlook)</h2>
           <p className="mb-4" style={{ color: "var(--muted-foreground)" }}>
-            El correo se conecta con tu dirección y una contraseña (IMAP). Para <strong style={{ color: "var(--foreground)" }}>Gmail</strong> usa
-            una contraseña de aplicación de Google, no tu contraseña normal.
+            <strong style={{ color: "var(--foreground)" }}>Gmail</strong> y <strong style={{ color: "var(--foreground)" }}>Outlook</strong> (Hotmail
+            y Microsoft 365) se conectan iniciando sesión con <strong style={{ color: "var(--foreground)" }}>Conectar con Google</strong> o{" "}
+            <strong style={{ color: "var(--foreground)" }}>Conectar con Microsoft</strong>; el CRM nunca ve tu contraseña. Los demás
+            proveedores (Yahoo, iCloud, Zoho, Hostinger, cPanel) se conectan con tu dirección y una contraseña (IMAP).
           </p>
           <Callout type="warning">
-            Outlook, Hotmail y Microsoft 365 por ahora no se pueden conectar: Microsoft exige
-            iniciar sesión con su cuenta y el CRM todavía no tiene esa opción.
+            Outlook, Hotmail y Microsoft 365 solo se conectan con Conectar con Microsoft: Microsoft ya no
+            acepta usuario y contraseña. Si el envío falla en Microsoft 365, el administrador debe activar el
+            «SMTP autenticado» del buzón.
           </Callout>
           <p style={{ color: "var(--muted-foreground)" }}>
             Ver instrucciones detalladas en{" "}

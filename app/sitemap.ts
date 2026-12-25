@@ -22,13 +22,17 @@ const PRIORITY: Record<string, number> = {
   "agentes-ia": 0.8,
 };
 
-// Lee las carpetas de app/docs al construir el sitio: una página nueva entra sola al sitemap.
-function docSlugs(): string[] {
-  const root = path.join(process.cwd(), "app", "docs");
+// Lee las carpetas de app/docs al construir el sitio (también las anidadas, como
+// contabilidad/exogena): una página nueva entra sola al sitemap.
+function docSlugs(dir = "", root = path.join(process.cwd(), "app", "docs")): string[] {
   return fs
-    .readdirSync(root, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && fs.existsSync(path.join(root, d.name, "page.tsx")))
-    .map((d) => d.name)
+    .readdirSync(path.join(root, dir), { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .flatMap((d) => {
+      const slug = dir ? `${dir}/${d.name}` : d.name;
+      const here = fs.existsSync(path.join(root, slug, "page.tsx")) ? [slug] : [];
+      return [...here, ...docSlugs(slug, root)];
+    })
     .sort();
 }
 

@@ -49,6 +49,7 @@ const toc = [
   { id: "ajuste-al-peso", label: "Ajuste al peso" },
   { id: "inventario", label: "Inventario" },
   { id: "importar", label: "Importar desde otro software" },
+  { id: "historial", label: "Historial de otro software" },
   { id: "libros", label: "Libros" },
   { id: "diario-y-mayor", label: "Libro diario y mayor" },
   { id: "estados-financieros", label: "Estados financieros" },
@@ -195,6 +196,7 @@ export default function ContabilidadPage() {
               [<B key="b">Facturación</B>, "Inventario", <>Existencias y Ajustes de inventario. Aparece solo si tu empresa tiene el <a href="#inventario" style={link}>inventario</a> encendido.</>],
               [<B key="b">Contabilidad</B>, "Libros", "Comprobantes, Balance de prueba, Libro diario y Mayor y balances."],
               [<B key="b">Contabilidad</B>, "Estados y cierre", "Estados financieros, Revisión y Cierre del año."],
+              [<B key="b">Contabilidad</B>, "Impuestos", <>Los <a key="a" href="#impuestos" style={link}>borradores</a> de IVA, retención en la fuente y anticipo del Simple, y la <a key="e" href="/docs/contabilidad/exogena" style={link}>información exógena</a>.</>],
               [<B key="b">Contabilidad</B>, "Configuración", <>Catálogo de cuentas, Saldos iniciales y Ajustes de contabilidad, que te lleva a <a href="#ajustes-contabilidad" style={link}>Ajustes → Contabilidad</a>.</>],
             ]}
           />
@@ -339,6 +341,34 @@ export default function ContabilidadPage() {
               <>Los conceptos de gasto se crean al registrar tu primera compra o gasto; antes de eso la lista está vacía.</>,
             ]}
           />
+          <P>
+            Al registrar una compra, un documento soporte, un gasto sin documento o un egreso, la lista de conceptos
+            muestra <B>la cuenta adelante del nombre</B>, por ejemplo «519530 - Útiles, papelería y tintas». Así
+            ubicas un concepto tecleando el número de la cuenta. Es la cuenta a la que va ese concepto hoy: la suya, o
+            la de su grupo si no le asignaste una.
+          </P>
+
+          <H3 id="cuenta-de-ingreso">Cuenta de ingreso por línea y por producto</H3>
+          <P>
+            Por defecto todo lo que vendes va a una sola cuenta, la de «Ingresos por ventas». Si tu empresa tiene más
+            de una línea de negocio (por ejemplo productos y servicios) puedes separar el ingreso sin hacer
+            comprobantes manuales:
+          </P>
+          <Bullets
+            items={[
+              <><B>En el producto:</B> en la ficha del producto, el campo «Cuenta de ingreso» guarda a qué cuenta de ingresos va su venta. Es opcional.</>,
+              <><B>En la factura y el documento interno:</B> cada línea tiene «Cuenta de ingreso». La primera opción es «Por defecto», la cuenta de siempre; debajo están tus demás cuentas de ingreso activas, como «código - nombre». Al elegir un producto, la línea toma la cuenta de ese producto y la puedes cambiar ahí mismo.</>,
+              <><B>En la nota crédito y la nota débito:</B> el mismo selector por línea. En la nota crédito la opción por defecto es la cuenta de devoluciones en ventas.</>,
+              <>Una factura con líneas de cuentas distintas queda con un ingreso por cada cuenta en su comprobante. Las líneas que dejas en «Por defecto» siguen en la cuenta de siempre.</>,
+            ]}
+          />
+          <Callout type="note" title="Es solo contable">
+            Elegir la cuenta de una línea no cambia nada de la factura ante la DIAN: el documento, su valor y sus
+            impuestos son los mismos. Solo aparecen cuentas de ingresos (las que empiezan por 4) que estén activas en
+            tu catálogo; si falta una, créala o actívala en el <a href="#catalogo" style={link}>catálogo de cuentas</a>.
+            El selector lo ven el propietario, el contador y el usuario de solo lectura; a los demás usuarios la línea
+            les muestra la cuenta del producto, sin poder cambiarla.
+          </Callout>
 
           <H3 id="vista">Vista: «Ver débitos y créditos»</H3>
           <P>
@@ -2069,6 +2099,33 @@ export default function ContabilidadPage() {
           />
         </section>
 
+        <section id="historial" className="mb-10">
+          <H2>Historial de otro software: ventas, compras y recibos</H2>
+          <P>
+            Los saldos iniciales traen lo que debes y te deben, pero no el detalle. Si quieres ver en FusionCRM las
+            facturas, compras y recibos de los años anteriores (por cliente, por proveedor, en cartera), se cargan por
+            la API o con un asistente de IA conectado por <a href="/docs/mcp" style={link}>MCP</a>, que lee los reportes
+            exportados de tu otro software. Solo el propietario o el contador pueden hacerlo.
+          </P>
+          <Steps
+            items={[
+              <>Primero fija la <B>fecha de saldos iniciales</B> en Ajustes → Contabilidad (por ejemplo, 31 de diciembre del año anterior). Lo fechado hasta ese día nunca se contabiliza, así el historial no descuadra los saldos que ya cargaste.</>,
+              <><B>Ventas</B> (<code>import_historical_invoices</code>): las facturas que la DIAN ya aceptó, con su prefijo, número y CUFE. Las ventas que el otro software tiene <B>sin CUFE</B> (no electrónicas) entran como venta no electrónica con su número original (por ejemplo FV-3-473) y sus abonos.</>,
+              <><B>Compras</B> (<code>import_historical_purchases</code>): con el número, la fecha y el NIT del proveedor; pagadas o por pagar.</>,
+              <><B>Recibos</B> (<code>import_historical_receipts</code>): abonos a las ventas ya importadas, con el número del recibo del otro software.</>,
+              <>Cuadra con <code>get_historical_import_summary</code>: totales por año y por tercero para comparar contra los reportes del otro software.</>,
+            ]}
+          />
+          <Bullets
+            items={[
+              "Nada se envía a la DIAN ni a tus clientes, no gasta documentos del plan ni tu consecutivo, y por defecto no genera asientos (sus cifras ya vienen en los saldos iniciales).",
+              "Cada carga se revisa primero sin guardar (prueba) y se puede repetir sin duplicar: lo ya importado responde «ya existe».",
+              "Un lote de compras o recibos equivocado se deshace completo (rollback_historical_import, solo el propietario). Las ventas no se deshacen, porque un número de factura no se reutiliza: una venta no electrónica equivocada se anula.",
+              "No cubre pagos parciales de compras, notas crédito de compras, retenciones ni inventario.",
+            ]}
+          />
+        </section>
+
         <section id="libros" className="mb-10">
           <H2>Libros</H2>
           <P>
@@ -2312,6 +2369,10 @@ export default function ContabilidadPage() {
             Las cifras son para que tu contador las revise y diligencie el formulario en el portal de la DIAN. Nada de
             esta pantalla se envía a la DIAN ni genera comprobantes.
           </Callout>
+          <P>
+            En el mismo grupo está la <a href="/docs/contabilidad/exogena" style={link}>información exógena</a>, el
+            reporte anual de la DIAN: tiene su propia página.
+          </P>
           <H3 id="impuestos-borrador">Cómo leer un borrador</H3>
           <Table
             head={["Parte", "Qué muestra"]}
@@ -2356,7 +2417,7 @@ export default function ContabilidadPage() {
               <>Importaciones, AIU, IVA no descontable, retenciones asumidas y sanciones, en el IVA.</>,
               <>Autorretenciones y retenciones de nómina, en la retención en la fuente.</>,
               <>La tabla de tarifas del Simple es la general por grupo y tramo: tu contador debe validarla para tu actividad antes de pagar.</>,
-              <>El ICA de varios municipios, el calendario tributario y la información exógena.</>,
+              <>El ICA de varios municipios y el calendario tributario.</>,
             ]}
           />
         </section>
@@ -2517,7 +2578,7 @@ export default function ContabilidadPage() {
               <><B>Inventario con varias bodegas, lotes, series o producción.</B> El inventario es de una sola bodega y costo promedio: mira <a href="#inventario-limites" style={link}>lo que no hace</a>.</>,
               <><B>Un rol de auxiliar contable.</B> No hay un rol intermedio que registre comprobantes sin ser propietario ni contador. Hoy los libros los escriben solo ellos dos.</>,
               <><B>Anular un recibo por la API o por un asistente.</B> Un recibo se anula desde la web.</>,
-              <><B>Presentar impuestos.</B> Los <a href="#impuestos" style={link}>borradores de IVA, retención y Simple</a> son para tu contador: FusionCRM no presenta declaraciones ante la DIAN ni arma la de renta.</>,
+              <><B>Presentar impuestos.</B> Los <a href="#impuestos" style={link}>borradores de IVA, retención y Simple</a> son para tu contador: FusionCRM no presenta declaraciones ante la DIAN ni arma la de renta. La <a href="/docs/contabilidad/exogena" style={link}>información exógena</a> sí la arma, con el XML listo, pero subirla a la DIAN la haces tú.</>,
               <><B>Nómina.</B> No se liquida ni se contabiliza sola.</>,
             ]}
           />
