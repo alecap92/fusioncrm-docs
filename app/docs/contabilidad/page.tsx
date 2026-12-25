@@ -69,26 +69,6 @@ function B({ children }: { children: ReactNode }) {
   return <strong style={fg}>{children}</strong>;
 }
 
-/**
- * EN CONSTRUCCIÓN (épica CA, cuentas por pagar, tanda 3: desde el banco): marca lo que todavía no está en producción.
- * Al desplegar se quitan este componente, <Pronto /> y todos sus usos.
- */
-function EnConstruccion() {
-  return (
-    <Callout type="warning" title="En construcción">
-      Lo que describe esta parte todavía no está disponible en tu cuenta. Queda escrito para cuando salga.
-    </Callout>
-  );
-}
-
-function Pronto() {
-  return (
-    <span className="ml-1 rounded px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap" style={{ backgroundColor: "var(--callout-warning)", color: "var(--callout-warning-border)" }}>
-      En construcción
-    </span>
-  );
-}
-
 function H2({ children }: { children: ReactNode }) {
   return <h2 className="text-2xl font-bold mb-4" style={fg}>{children}</h2>;
 }
@@ -477,10 +457,7 @@ export default function ContabilidadPage() {
             Las facturas electrónicas, los estados financieros y los comprobantes contables siguen saliendo en carta.
           </P>
 
-          {/* EN CONSTRUCCIÓN (épica CA, cuentas por pagar, tanda 3): el ajuste al peso todavía no está en
-              producción. Al desplegar, quitar <Pronto /> y <EnConstruccion />. */}
-          <H3 id="ajuste-al-peso">Ajuste al peso<Pronto /></H3>
-          <EnConstruccion />
+          <H3 id="ajuste-al-peso">Ajuste al peso</H3>
           <P>
             A veces el banco mueve unos pesos o centavos distintos de lo que se debía: una factura por
             $ 1.190.000,40 y el cliente consigna $ 1.190.000. Sin ajuste, esa factura quedaría con un saldo de 40
@@ -1145,10 +1122,10 @@ export default function ContabilidadPage() {
               [<>Consultar cómo quedó un lote de egresos</>, "Cualquier acceso con permiso de compras. Es solo consulta. Por la API también se listan los últimos lotes."],
               [<>Consultar la antigüedad de las cuentas por pagar a una fecha, y pedirla por vencimiento</>, "Cualquier acceso con permiso de compras. El Excel y el PDF del informe se descargan desde la web o por la API, no por un asistente."],
               [<>Escribir el vencimiento o el plazo de una compra al registrarla o al editarla</>, "Cualquier acceso que pueda escribir compras. Se manda la fecha en que vence o el plazo en días, no los dos."],
-              [<>Consultar qué compras o facturas podrían corresponder a una línea del extracto<Pronto /></>, "Cualquier acceso que pueda leer la conciliación. Para una salida hace falta el permiso de compras; para una entrada, el de facturas. Es solo consulta."],
-              [<>Registrar el pago o el cobro de una <a key="a" href="#banco-pagar-cobrar" style={link}>línea del extracto</a>, que queda cruzada<Pronto /></>, "Un acceso con permiso de escritura de facturas y de compras, los dos, porque además de registrar cruza la línea. Siempre en dos pasos: primero se simula y después se confirma lo mismo."],
-              [<>Atar un lote de egresos a una salida del extracto<Pronto /></>, "Cualquier acceso que pueda registrar egresos. El lote toma la fecha y el banco de la línea y solo se confirma si suma lo que salió."],
-              [<>Registrar un recibo o un egreso con <a key="a" href="#ajuste-al-peso" style={link}>ajuste al peso</a><Pronto /></>, "Cualquier acceso que pueda registrar recibos o egresos. El ajuste no puede pasar del tope de la empresa."],
+              [<>Consultar qué compras o facturas podrían corresponder a una línea del extracto</>, "Cualquier acceso que pueda leer la conciliación. Para una salida hace falta el permiso de compras; para una entrada, el de facturas. Es solo consulta."],
+              [<>Registrar el pago o el cobro de una <a key="a" href="#banco-pagar-cobrar" style={link}>línea del extracto</a>, que queda cruzada</>, "Un acceso con permiso de escritura de facturas y de compras, los dos, porque además de registrar cruza la línea. Siempre en dos pasos: primero se simula y después se confirma lo mismo."],
+              [<>Atar un lote de egresos a una salida del extracto</>, "Cualquier acceso que pueda registrar egresos. El lote toma la fecha y el banco de la línea y solo se confirma si suma lo que salió."],
+              [<>Registrar un recibo o un egreso con <a key="a" href="#ajuste-al-peso" style={link}>ajuste al peso</a></>, "Cualquier acceso que pueda registrar recibos o egresos. El ajuste no puede pasar del tope de la empresa."],
               ["Consultar los libros: catálogo de cuentas, balance de prueba, auxiliares y los borradores de IVA y de retención", <><B key="b">Solo con el acceso del propietario o del contador.</B> Es solo consulta.</>],
             ]}
           />
@@ -1168,7 +1145,7 @@ export default function ContabilidadPage() {
             ]}
           />
           <P>
-            Sobre registrar desde una línea del extracto por la API o por un asistente:<Pronto />
+            Sobre registrar desde una línea del extracto por la API o por un asistente:
           </P>
           <Bullets
             items={[
@@ -1359,9 +1336,9 @@ export default function ContabilidadPage() {
           </Callout>
 
           <P>
-            Viene en camino: si los pagos salieron del banco en un solo movimiento, armar el lote{" "}
+            Si los pagos salieron del banco en un solo movimiento, también puedes armar el lote{" "}
             <a href="#banco-varios-proveedores" style={link}>desde esa línea del extracto</a>, para que quede
-            cruzada al terminar.<Pronto />
+            cruzada al terminar.
           </P>
 
           <H3 id="cxp-lote-resultado">Qué significa cada resultado</H3>
@@ -1659,7 +1636,8 @@ export default function ContabilidadPage() {
           <P>
             El banco cobra cosas que tú no registraste, como la comisión o el 4×1000, o te abona intereses. En una
             línea del banco sin cruzar, el botón <B>Registrar en libros</B> crea el comprobante que falta sin salir de
-            la conciliación:
+            la conciliación. Para eso está la pestaña <B>Otro concepto</B>; si el movimiento es el pago de compras o el
+            cobro de facturas, usa la de al lado (<a href="#banco-pagar-cobrar" style={link}>más abajo</a>):
           </P>
           <Bullets
             items={[
@@ -1667,7 +1645,7 @@ export default function ContabilidadPage() {
               "La fecha, el valor y la cuenta de dinero ya vienen puestos con los del extracto.",
               "Tú escribes el tercero (su NIT o documento y su nombre; en una comisión o en el 4×1000, el banco) y qué es: en un egreso, el concepto del gasto.",
               "La pantalla te da una pista cuando la reconoce: «Parece una comisión del banco», «Parece el 4×1000» o «Parecen intereses».",
-              <>Guarda con <B>Guardar egreso</B> o <B>Guardar recibo</B>. El comprobante queda en tus libros y la línea queda lista para que confirmes su cruce.</>,
+              <>Guarda con <B>Guardar egreso</B> o <B>Guardar recibo</B>. El comprobante queda en tus libros y la línea queda cruzada sola.</>,
               "Si queda «en proceso», no lo registres otra vez por otro lado: «Comprobar de nuevo» lo vuelve a enviar tal cual, sin duplicarlo.",
             ]}
           />
@@ -1677,19 +1655,11 @@ export default function ContabilidadPage() {
             con el extracto si su fecha es hasta 31 días después del final del período, y el resumen lo muestra aparte.
           </P>
           <P>
-            Viene en camino: desde el mismo botón, <a href="#banco-pagar-cobrar" style={link}>pagar compras o cobrar
-            facturas</a> con el movimiento del banco, y que la línea quede cruzada sola.<Pronto />
+            Desde el mismo botón también puedes <a href="#banco-pagar-cobrar" style={link}>pagar compras o cobrar
+            facturas</a> con el movimiento del banco; la línea queda cruzada sola.
           </P>
 
-          {/* EN CONSTRUCCIÓN (épica CA, cuentas por pagar, tanda 3: desde el banco): desde aquí hasta
-              #conciliado, y cada <Pronto /> de la página, describen algo que todavía no está en producción
-              (pagar compras o cobrar facturas desde una línea del extracto, el lote desde una salida del banco,
-              el aviso de movimiento ya registrado y el ajuste al peso). Al desplegar: quitar <EnConstruccion /> y
-              <Pronto />, y corregir en #registrar-en-libros, arriba, las frases que quedan viejas: «la línea queda
-              lista para que confirmes su cruce» (queda cruzada sola) y la descripción del botón (ya no es solo
-              para comisiones e intereses). Después, correr node scripts/sync-mcp-tools.mjs. */}
-          <H3 id="banco-pagar-cobrar">Pagar compras o cobrar facturas desde el extracto<Pronto /></H3>
-          <EnConstruccion />
+          <H3 id="banco-pagar-cobrar">Pagar compras o cobrar facturas desde el extracto</H3>
           <P>
             Muchas líneas del extracto no son comisiones: son el pago a un proveedor o la consignación de un cliente
             que todavía no registraste. Para esas no hace falta salir a Egresos ni a Recibos de caja:{" "}
@@ -1771,7 +1741,7 @@ export default function ContabilidadPage() {
             queda marcada para que la cruces a mano.
           </Callout>
 
-          <H3 id="banco-varios-proveedores">Una salida del banco que pagó a varios proveedores<Pronto /></H3>
+          <H3 id="banco-varios-proveedores">Una salida del banco que pagó a varios proveedores</H3>
           <P>
             Un egreso es para un solo proveedor. Si una sola salida del banco pagó compras de varios, al marcarlas el
             diálogo te avisa: «Son pagos a varios proveedores». Con <B>Registrarlos en lote</B> se abre el asistente
@@ -1792,7 +1762,7 @@ export default function ContabilidadPage() {
             ]}
           />
 
-          <H3 id="banco-ya-registrado">Si el movimiento ya tiene un comprobante<Pronto /></H3>
+          <H3 id="banco-ya-registrado">Si el movimiento ya tiene un comprobante</H3>
           <P>
             Una línea del extracto lleva un solo comprobante (o los egresos de un solo lote). Si ya se registró uno
             desde esa línea y vuelves a intentarlo, la pantalla no crea otro. Te avisa, por ejemplo:{" "}
@@ -2539,8 +2509,8 @@ export default function ContabilidadPage() {
               ["Registrar y anular recibos de caja, egresos y transferencias", "Sí", "Sí", "No"],
               ["Ver el comprobante contable de un recibo, un egreso o una transferencia, y el «PDF con cuentas contables»", "Sí", "No", "Sí"],
               ["Conciliación bancaria: subir extractos, cruzar, deshacer y «Registrar en libros»", "Sí", "Sí", "No"],
-              [<><a key="a" href="#banco-pagar-cobrar" style={link}>Pagar compras o cobrar facturas</a> desde una línea del extracto, y armar el lote desde una salida<Pronto /></>, "Sí", "Sí", "No"],
-              [<>Cambiar el tope del <a key="a" href="#ajuste-al-peso" style={link}>ajuste al peso</a> y sus cuentas<Pronto /></>, "Sí", "No", "No"],
+              [<><a key="a" href="#banco-pagar-cobrar" style={link}>Pagar compras o cobrar facturas</a> desde una línea del extracto, y armar el lote desde una salida</>, "Sí", "Sí", "No"],
+              [<>Cambiar el tope del <a key="a" href="#ajuste-al-peso" style={link}>ajuste al peso</a> y sus cuentas</>, "Sí", "No", "No"],
               ["Cerrar y reabrir una conciliación", "Sí", "No", "No"],
               ["«Registrar pago» en una factura y «Registrar el pago» de una compra", "Sí", "Sí", "No"],
               ["Abrir «Contabilidad de este documento» en una factura o una compra", "Sí", "Sí, sin la sección de comprobantes", "Sí"],
